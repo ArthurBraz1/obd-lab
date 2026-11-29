@@ -108,6 +108,11 @@ body.night #flood.up{background:#1d6b3a;color:#d9f5e3}body.night #flood.down{bac
 <section class="screen" id="home" hidden>
  <div class="row"><h1 class="grow">OBD Lab</h1><select id="carSel" style="width:auto;max-width:46vw;padding:6px 8px;font-size:13px"></select><button class="ghost small" id="btnSync">Sync</button></div>
  <p class="muted small" style="margin:4px 0 0" id="homeNote">Live shift coach and recorder. Set everything up while parked: the controls hide once the car moves.</p>
+ <div class="card stack" id="updBox" hidden style="border:2px solid var(--acc)">
+  <div class="row"><b class="grow">Update available</b><span class="pill" id="updVer"></span></div>
+  <div class="small muted" id="updNotes"></div>
+  <div class="row"><button class="grow" id="btnUpdate">Update now</button><button class="ghost small" id="btnUpdLater">Later</button></div>
+ </div>
  <div class="card stack">
   <button id="btnStart">Start drive</button>
   <div class="row" id="nativeAdapter"><select id="adapterSel" class="grow"></select><button class="ghost small" id="btnRefreshDev">↻</button></div>

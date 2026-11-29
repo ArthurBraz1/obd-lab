@@ -37,9 +37,22 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/obd-lab.apk"
       - uses: actions/upload-artifact@v4
         with: { name: obd-lab-apk, path: "${{ runner.temp }}/obd-lab.apk" }
+      - name: Version file for in-app updates
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import json, os, hashlib
+          apk = os.path.join(os.environ["RUNNER_TEMP"], "obd-lab.apk")
+          msg = (os.environ.get("MSG") or "").split("\n\n")[0].strip()[:300]
+          json.dump({"versionCode": int(os.environ["BUILD"]), "versionName": "0.1." + os.environ["BUILD"], "notes": msg,
+                     "size": os.path.getsize(apk), "sha256": hashlib.sha256(open(apk, "rb").read()).hexdigest()},
+                    open(os.path.join(os.environ["RUNNER_TEMP"], "version.json"), "w"))
+          PY
       - name: Publish as the "latest" release
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest "$RUNNER_TEMP/obd-lab.apk" --title "OBD Lab · build ${{ github.run_number }}" \
+          gh release create latest "$RUNNER_TEMP/obd-lab.apk" "$RUNNER_TEMP/version.json" --title "OBD Lab · build ${{ github.run_number }}" \
             --notes "Android app build ${{ github.run_number }} from ${{ github.sha }}. Download obd-lab.apk on the phone and install it." --prerelease=false

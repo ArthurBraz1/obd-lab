@@ -17,6 +17,7 @@ import { variantFor } from '../core/learning.js';
 
 const NATIVE = Capacitor.isNativePlatform();
 const Obd = registerPlugin('Obd');
+const Updater = registerPlugin('Updater');
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const fmt = (x, d = 0) => isFinite(x) ? (+x).toFixed(d) : '–';
@@ -501,6 +502,24 @@ $('#btnSetup').onclick = async () => { await renderSetup(); show('setup'); };
 $('#btnSetupDone').onclick = async () => { LS.set('setupSeen', true); await adapterUi(); renderHome(); show('home'); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#setup').hidden) renderSetup(); });
 
+/* ================= IN-APP UPDATES (from the GitHub release; Android asks to confirm the install) ================= */
+let UPD = null;
+async function checkUpdate(force) {
+  if (!NATIVE || DRIVING) return;
+  const last = LS.get('updCheckAt', 0); if (!force && Date.now() - last < 3 * 3600e3) { if (UPD) showUpd(); return; }
+  try { const r = await Updater.check(); LS.set('updCheckAt', Date.now()); UPD = r.available ? r : null; if (UPD && LS.get('updSkip', 0) !== UPD.latest) showUpd(); else $('#updBox').hidden = true; } catch (e) { console.warn(e); }
+}
+function showUpd() { $('#updVer').textContent = `build ${UPD.installed} → ${UPD.latest}`; $('#updNotes').textContent = (UPD.notes || '') + (UPD.size ? ` · ${(UPD.size / 1048576).toFixed(1)} MB` : ''); $('#updBox').hidden = false; }
+$('#btnUpdLater').onclick = () => { if (UPD) LS.set('updSkip', UPD.latest); $('#updBox').hidden = true; };
+$('#btnUpdate').onclick = async () => {
+  if (!UPD) return; const b = $('#btnUpdate'); b.disabled = true; b.textContent = 'Downloading…';
+  const h = await Updater.addListener('progress', p => { b.textContent = `Downloading… ${p.pct}%`; });
+  try { await Updater.install({ sha256: UPD.sha256 }); b.textContent = 'Confirm in the Android installer'; }
+  catch (e) { toast(e.message || String(e)); b.textContent = 'Update now'; }
+  h.remove(); b.disabled = false;
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+
 /* ================= START ================= */
 (async () => {
   await loadCars();
@@ -511,7 +530,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !$
     await importNativeTrips();
   }
   if (isConnected()) { syncSafe().then(async () => { await loadCars(); await pushConfig(); renderHome(); }); }
-  await adapterUi(); renderHome();
+  await adapterUi(); renderHome(); checkUpdate();
   const ready = await renderSetup();
   const st = NATIVE ? await Obd.status() : {};
   if (st.running) { DRIVING = true; show('drive'); status(st.status, 'ok'); if (st.state) renderDrive(st.state); }

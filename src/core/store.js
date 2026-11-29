@@ -236,15 +236,23 @@ export function rememberIdentity(vehicle, identity) {
 }
 // Old logs without identity: score each car by how well the log's speed/rpm ratio clusters match its gears.
 // ratios = km/h per 1000 rpm samples (moving, engine loaded); vehicles carry kmh1000 (from gear ratios + tyre).
-export function scoreByGears(ratios, kmh1000) {
+// share of speed/rpm samples that land on one of the car's gears (within tol)
+export function scoreByGears(ratios, kmh1000, tol = 0.04) {
   if (!ratios.length || !kmh1000?.length) return 0;
   let hit = 0;
-  for (const r of ratios) if (kmh1000.some(k => Math.abs(r - k) / k < 0.04)) hit++;
+  for (const r of ratios) if (kmh1000.some(k => Math.abs(r - k) / k < tol)) hit++;
   return hit / ratios.length;
 }
+// best score allowing for a constant speedometer / tyre offset (real cars read a few % off the nominal gearing)
+export function bestGearFit(ratios, kmh1000) {
+  let best = { score: 0, scale: 1 };
+  for (let s = 0.93; s <= 1.0701; s += 0.005) { const sc = scoreByGears(ratios, kmh1000.map(k => k * s), 0.03); if (sc > best.score) best = { score: sc, scale: +s.toFixed(3) }; }
+  return best;
+}
 export function guessVehicleFromRatios(ratios, vehicles) {
-  const scored = vehicles.map(v => ({ vid: v.id, score: scoreByGears(ratios, v.kmh1000 || []) })).sort((a, b) => b.score - a.score);
+  const scored = vehicles.map(v => ({ vid: v.id, ...bestGearFit(ratios, v.kmh1000 || []) })).sort((a, b) => b.score - a.score);
   if (!scored.length) return null;
   const [a, b] = scored;
-  return { ...a, confident: a.score > 0.55 && (!b || a.score - b.score > 0.15), scores: scored };
+  // confident when the best car explains a good share of the samples and clearly beats the others
+  return { ...a, confident: a.score > 0.35 && (!b || a.score >= 2 * b.score + 0.1), scores: scored };
 }

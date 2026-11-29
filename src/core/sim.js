@@ -2,7 +2,8 @@
 /* eslint-disable */
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const EXTRA={'0902':'014\r0: 49 02 01 39 58 59\r1: 5A 44 45 4D 30 31 32\r2: 33 34 35 36 37 38 39','0904':'NO DATA','090A':'NO DATA','ATDPN':'A6','03':'43 00','07':'47 00','0A':'4A 00','0101':'41 01 00 07 65 00','04':'44'};
-export function createSimLink({kmh1000:K0=[7,12.8,20.3,27.6,33.2],onMotion=()=>{},onGps=()=>{}}={}){
+// mapMax: emulate an ECU that sends manifold pressure in scaled units and publishes max MAP (kPa) in PID 4F
+export function createSimLink({kmh1000:K0=[7,12.8,20.3,27.6,33.2],onMotion=()=>{},onGps=()=>{},mapMax=0}={}){
  const kmh1000=()=>typeof K0==='function'?K0():K0;
  // scripted loop: [duration s, speed from, speed to, gear (0 = neutral/clutch), pedal 0..1, road grade %]
  const PLAN=[[4,0,0,0,0,0],[6,0,22,1,.45,0],[1,22,22,0,0,0],[9,22,45,2,.35,0],[1,45,45,0,0,0],[14,45,55,3,.2,0],[1,55,55,0,0,0],[14,55,55,5,.15,0],[1,55,55,0,0,0],[9,55,55,6,.15,0],
@@ -24,7 +25,7 @@ export function createSimLink({kmh1000:K0=[7,12.8,20.3,27.6,33.2],onMotion=()=>{
   const ds=st.v/3.6*Math.min(dts,0.5);st.dist+=ds;st.alt+=ds*gr/100;
   onGps({latitude:-5.07,longitude:-42.757+st.dist/(111320*Math.cos(5.07*Math.PI/180)),altitude:st.alt+(Math.random()-.5)*2,altitudeAccuracy:6,heading:st.v>3?90:NaN,speed:st.v/3.6})};
  const h=n=>Math.round(n).toString(16).toUpperCase().padStart(2,'0');
- const enc={'04':()=>h(st.load*2.55),'05':()=>h(st.ect+40),'0B':()=>h(st.map),'0C':()=>{const r=Math.round(st.rpm*4);return h(r>>8)+h(r&255)},'0D':()=>h(st.v),'0F':()=>h(32+40),'10':()=>{const m=Math.round(st.maf*100);return h(m>>8)+h(m&255)},'11':()=>h(12+st.thr*80*2.55/2.55),'42':()=>{const m=13900+Math.round(Math.random()*200);return h(m>>8)+h(m&255)},'45':()=>h(st.thr*100*2.55)};
+ const enc={'04':()=>h(st.load*2.55),'05':()=>h(st.ect+40),'0B':()=>h(mapMax?st.map*255/mapMax:st.map),'0C':()=>{const r=Math.round(st.rpm*4);return h(r>>8)+h(r&255)},'0D':()=>h(st.v),'0F':()=>h(32+40),'10':()=>{const m=Math.round(st.maf*100);return h(m>>8)+h(m&255)},'11':()=>h(12+st.thr*80*2.55/2.55),'42':()=>{const m=13900+Math.round(Math.random()*200);return h(m>>8)+h(m&255)},'45':()=>h(st.thr*100*2.55)};if(mapMax)enc['4F']=()=>'000000'+h(mapMax/10);
  const L={kind:'demo',onText:null,onClose:null,close:async()=>{},write:async s=>{const c=s.trim().toUpperCase().replace(/\s/g,'');
   if(st.mon){clearInterval(st.mon);st.mon=null;await new Promise(r=>setTimeout(r,10));L.onText?.('\r>');if(c==='')return}
   if(c==='ATH1'||c==='ATH0')st.hdr=c==='ATH1';if(c.startsWith('ATCRA'))st.cra=c.slice(5);if(c==='ATAR')st.cra=null;

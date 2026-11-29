@@ -63,7 +63,7 @@ function withVariant(c) { const x = experimentFor(c); if (!x || !c.coach && !c.k
 const sessionConfig = () => ({
   vehicles: CARS.map(c => ({ id: c.id, name: c.name, identity: c.identity, kmh1000: c.kmh1000, cc: c.cc, ve: c.ve, price: c.price, coach: withVariant(c) })),
   learned: Object.fromEntries(CARS.map(c => [c.id, c.learning || {}])),
-  settings: { listen: !!SET.listen, listenCal: LS.get('listen', null), gps: SET.gps, hillHints: !!SET.hillHints },
+  settings: { listen: !!SET.listen, listenCal: LS.get('listen', null), gps: SET.gps, hillHints: !!SET.hillHints, preferred: CURVID },
 });
 async function pushConfig() { if (NATIVE) await Obd.setConfig({ config: sessionConfig() }); }
 

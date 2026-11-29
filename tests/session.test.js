@@ -30,4 +30,16 @@ describe('live session against the simulated car', () => {
     expect(ev.find(e => e.type === 'learnIdentity')).toMatchObject({ vid: 'car-a' });
     console.log(ev.filter(e => e.type === 'status').map(e => e.text).slice(-2), lines.length, 'rows');
   }, 25000);
+
+  it('reads the manifold pressure scale from PID 4F (ECUs that send MAP in scaled units)', async () => {
+    const sess = createSession({ vehicles: [carA], store: memoryStore(), simulated: true });
+    const link = createSimLink({ kmh1000: carA.kmh1000, mapMax: 1430, onMotion: (x, y, z, t) => sess.motion(x, y, z, t), onGps: g => sess.gps(g) });
+    const p = pumpJs(sess.drive('demo'), link, { onYield: () => sess.setNow(performance.now()), onError: () => {} });
+    await new Promise(r => setTimeout(r, 9000));
+    p.stop();
+    const lines = sess.drainCsv().trim().split('\n'), h = lines[0].split(','), k = h.findIndex(x => /Manifold Pressure/.test(x));
+    const v = lines.slice(1).map(l => +l.split(',')[k]).filter(x => x > 0);
+    expect(v.length).toBeGreaterThan(5);
+    expect(Math.min(...v)).toBeGreaterThan(15);         // raw bytes would be 3–17; scaled back to ~20–99 kPa
+  }, 15000);
 });

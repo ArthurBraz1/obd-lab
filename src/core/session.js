@@ -37,24 +37,42 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
   const coachProfileOf = v => {
     const p = v?.coach && validProfile(v.coach) ? v.coach : { type: 'obd-coach-profile', v: 1, kmh1000: v?.kmh1000 || [], ...(v?.coach || {}) };
     if (v) { p.vehicle = v.name; if (!p.cc && v.cc) p.cc = v.cc; if (!p.ve && v.ve) p.ve = v.ve; }
+    // this car's speedometer/tyre offset, learned while identifying it (gears are detected against the real ratios)
+    const sc = v && store?.get ? store.get('gearscale:' + v.id, 1) : 1;
+    if (sc !== 1 && p.kmh1000?.length) p.kmh1000 = p.kmh1000.map(k => +(k * sc).toFixed(3));
     return normalizeProfile(p);
   };
   const coach = createCoach({ profile: coachProfileOf(null), store, clock, simulatedMotion: simulated, options: { hillHints: !!SET.hillHints }, onPrompt: w => emit({ type: 'prompt', dir: w.dir, to: w.to }) });
   coach.resetTrip();
   let FE = new FeatureEngine(learned.global || {});
-  function useVehicle(id, why) {
+  let provisional = false;     // car assumed from the app's selection until the VIN or the gear ratios confirm it
+  function useVehicle(id, why, prov = false) {
     const v = vehicles.find(x => x.id === id); if (!v) return;
-    vid = id; vehicle = v; coach.setProfile(coachProfileOf(v));
+    provisional = prov; vid = id; vehicle = v; coach.setProfile(coachProfileOf(v));
     FE = new FeatureEngine({ ...(learned.global || {}), ...(learned[id] || {}) });
     emit({ type: 'vehicle', vid: id, name: v.name, why });
   }
   if (vehicles.length === 1) useVehicle(vehicles[0].id, 'only car');
+  else if (settings.preferred && vehicles.some(v => v.id === settings.preferred)) useVehicle(settings.preferred, 'selected in the app', true);
 
   // ---- live values ----
   const V = coach.V, X = {};                       // X: every decoded PID by code (for the log)
   const RS = { t0: 0, r0: NaN, t1: 0, r1: NaN };   // last two rpm samples, for smooth needle interpolation
+  // Some ECUs send manifold pressure in larger units and publish the factor in PID 4F (byte D = max MAP / 10 kPa).
+  let mapScale = 1, mapEst = false; const idleMap = [];
   const setPid = (p, bytes) => {
-    const v = decode(p, bytes); if (v == null || !isFinite(v)) return;
+    let v = decode(p, bytes); if (v == null || !isFinite(v)) return;
+    if (p === '0B') {
+      v *= mapScale;
+      // no 4F: a running engine never has under ~15 kPa in the manifold; if a warm idle reads like that, it's ×10 units
+      // without 4F: a warm idle reads ~25–40 kPa on any running engine; a raw value under 15 means scaled units
+      if (mapScale === 1 && !mapEst && V.spd < 1 && V.rpm > 500 && V.rpm < 1100 && V.ect > 60) {
+        idleMap.push(v);
+        if (idleMap.length >= 15) { const m = idleMap.slice().sort((a, b) => a - b)[7]; idleMap.length = 0; mapEst = true;
+          if (m > 0 && m < 15) { mapScale = +(30 / m).toFixed(2); v *= mapScale; if (vid && store?.set) store.set('mapscale:' + vid, mapScale); status(`manifold pressure reads too low at idle: estimated scale ×${mapScale}`, 'warn'); } }
+      }
+    }
+    if (p === '33' && v === 0) return;            // barometric 0 kPa = not really supported
     X[p] = v; if (NAME[p]) V[NAME[p]] = v;
     if (p === '0C') { RS.t0 = RS.t1; RS.r0 = RS.r1; RS.t1 = now; RS.r1 = v; }
   };
@@ -104,11 +122,15 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
     const T = coach.TRIP;
     lastF = FE.tick({ now, V, geo: GEO, tripKm: T.km, tripL: T.L });
     // auto vehicle by gear ratios when the identity was unknown
-    if (!vid && vehicles.length > 1 && V.spd > 15 && V.rpm > 1100) {
+    if ((!vid || provisional) && vehicles.length > 1 && V.spd > 15 && V.rpm > 1100) {
       ratioSamples.push(V.spd / V.rpm * 1000);
       if (ratioSamples.length >= 40 && ratioSamples.length % 20 === 0) {
         const g = guessVehicleFromRatios(ratioSamples, vehicles.map(v => ({ id: v.id, kmh1000: v.kmh1000 || [] })));
-        if (g?.confident) { useVehicle(g.vid, 'gear ratios'); if (identity) emit({ type: 'learnIdentity', vid: g.vid, identity }); }
+        if (g?.confident) {
+          if (store?.set && g.scale) store.set('gearscale:' + g.vid, g.scale);
+          useVehicle(g.vid, g.vid === vid ? 'confirmed by gear ratios' : 'gear ratios');
+          if (identity) emit({ type: 'learnIdentity', vid: g.vid, identity });
+        }
       }
     }
     record(o);
@@ -174,6 +196,14 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
     SLOW = HEALTH.filter(p => SUP.has(p) && PIDS[p] && !FAST.includes(p));
     if (!SUP.has('10') && SUP.has('0B') && !SLOW.includes('0F')) SLOW.push('0F');
     LOGGED = [...FAST, ...SLOW];
+    mapScale = 1;
+    idleMap.length = 0;
+    mapEst = false;
+    if (SUP.has('0B')) {   // asked even when 4F isn't advertised: some ECUs answer it anyway, the rest say NO DATA
+      const m = (yield* tryCmd('014F', 2000)).replace(/\s/g, '').toUpperCase(), k = m.indexOf('414F');
+      if (k >= 0) { const D = parseInt(m.substr(k + 10, 2), 16); if (D > 0 && D * 10 > 255) { mapScale = D * 10 / 255; status(`manifold pressure scale from the ECU: ×${mapScale.toFixed(2)}`, 'ok'); } }
+      if (mapScale === 1 && vid && store?.get) { const k2 = store.get('mapscale:' + vid, 1); if (k2 > 1) { mapScale = k2; mapEst = true; } }
+    }
     // probe: several PIDs in one request (CAN allows up to 6)
     MULTI = 0; try { const r = parse01(yield cmd('01' + FAST.join(''), 3000)); if (FAST.every(p => r[p])) MULTI = FAST.length; } catch {}
     // probe: "expect 1 reply" suffix makes clones answer without waiting for a timeout
@@ -261,7 +291,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
   api.drainCsv = () => { const s = csvOut; csvOut = ''; return s; };
   api.tripInfo = () => ({ start, rows: rows.length, vid, file: start ? tripFileName(start) : null, km: coach.TRIP.km, L: coach.TRIP.L, summary: { ...coach.TRIP, rows: undefined } });
   api.setSettings = s => { Object.assign(SET, s); coach.setOptions({ hillHints: !!SET.hillHints }); };
-  api.setVehicles = list => { vehicles = list; if (vid) useVehicle(vid, 'refresh'); };
+  api.setVehicles = list => { vehicles = list; if (vid) useVehicle(vid, 'refresh', provisional); };
   api.vehicle = () => vid;
   api.coach = coach;
   api.values = () => ({ ...X });

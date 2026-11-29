@@ -123,8 +123,11 @@ function coachTick(now){
  const key=want?want.dir+want.to:null;
  if(key!==C.cond){C.cond=key;C.condSince=now}
  const quiet=now-C.lastGearChange<2000;
- if(want&&!quiet&&now-C.condSince>=(fastPrompt?(want.dir==='up'?400:600):(want.dir==='up'?1000:1200))){if(!C.prompt||C.prompt.dir!==want.dir){TRIP.prompts[want.dir]++;TRIP.pend={dir:want.dir,from:g,t:now};onPrompt(want)}C.prompt=want;C.clearSince=0}
- else if(C.prompt&&(!want||want.dir!==C.prompt.dir)){if(!C.clearSince)C.clearSince=now;if(now-C.clearSince>500||(g&&TRIP.pend&&g!==TRIP.pend.from))C.prompt=null}
+ // fast mode adds hysteresis: a prompt stays ≥1.5 s, and after clearing without a gear change the same prompt waits 3 s
+ const rearm=!fastPrompt||!want||!(C.offAt&&now-C.offAt<3000&&C.offDir===want.dir&&C.offGear===C.lastG);
+ if(want&&!quiet&&rearm&&now-C.condSince>=(fastPrompt?(want.dir==='up'?400:600):(want.dir==='up'?1000:1200))){if(!C.prompt||C.prompt.dir!==want.dir){TRIP.prompts[want.dir]++;TRIP.pend={dir:want.dir,from:g,t:now};C.shownAt=now;onPrompt(want)}C.prompt=want;C.clearSince=0}
+ else if(C.prompt&&(!want||want.dir!==C.prompt.dir)){if(!C.clearSince)C.clearSince=now;const shifted=!!(g&&TRIP.pend&&g!==TRIP.pend.from);
+  if(shifted||(now-C.clearSince>(fastPrompt?800:500)&&(!fastPrompt||now-(C.shownAt||0)>=1500))){if(!shifted){C.offAt=now;C.offDir=C.prompt.dir;C.offGear=C.lastG}C.prompt=null}}
  if(TRIP.pend&&g&&g!==TRIP.pend.from){if((TRIP.pend.dir==='up'&&g>TRIP.pend.from)||(TRIP.pend.dir==='down'&&g<TRIP.pend.from))TRIP.followed[TRIP.pend.dir]++;TRIP.pend=null}
  if(TRIP.pend&&now-TRIP.pend.t>8000)TRIP.pend=null;
  // badges

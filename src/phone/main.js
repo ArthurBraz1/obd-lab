@@ -81,7 +81,8 @@ function renderProf() {
 }
 async function saveProfile(P) {
   if (!CURVID) { toast('Add your cars first (sync with Google Drive).'); return; }
-  const old = await store.getDoc(CURVID, 'coach') || {}, doc = { ...old, ...P, phoneEdited: Date.now() };
+  // start from the full profile in use (built from the gear ratios if the computer hasn't sent one yet), so the saved doc is always complete
+  const old = await store.getDoc(CURVID, 'coach') || {}, doc = { ...JSON.parse(JSON.stringify(PROF)), ...old, ...P, type: 'obd-coach-profile', phoneEdited: Date.now() };
   if (!old.phoneEdited && old.floor) doc.labFloor = old.floor;
   delete doc.vehicle; await store.putDoc(CURVID, 'coach', doc);
   await loadCars(); await pushConfig(); renderHome();
@@ -530,7 +531,8 @@ async function renderSetup() {
     ['adapter', 'Choose the OBD adapter', s.adapterName ? 'Using ' + s.adapterName : 'Pair it in Bluetooth settings first.', !!s.adapter],
     ['drive', 'Connect Google Drive', 'Your cars and logs sync with the computer through your own Drive.', isConnected()],
     ['cars', 'Your cars', CARS.length ? CARS.map(c => c.name).join(' · ') : 'Import the car profile file below, or sync with Drive after importing it on the computer.', CARS.length > 0],
-  ] : [['drive', 'Connect Google Drive', 'Your cars and logs sync with the computer through your own Drive.', isConnected() || CARS.length > 0]];
+  ] : [['drive', 'Connect Google Drive', 'Your cars and logs sync with the computer through your own Drive.', isConnected()],
+    ['cars', 'Your cars', CARS.length ? CARS.map(c => c.name).join(' · ') : 'Import the car profile file below, or sync with Drive after importing it on the computer.', CARS.length > 0]];
   $('#setupList').innerHTML = items.map(([k, t, d, ok]) => `<div class="chk"><span class="${ok ? 'okm' : 'nom'}">${ok ? '✓' : '•'}</span><div class="grow"><b>${t}</b><div class="small muted">${d}</div></div>${ok && k !== 'samsung' ? '' : `<button class="small" data-k="${k}">${ok ? 'Again' : 'Do it'}</button>`}</div>`).join('');
   const left = items.filter(i => !i[3] && i[0] !== 'overlay' && i[0] !== 'bgloc');
   $('#setupCard').hidden = !left.length; $('#setupLeft').textContent = left.map(i => i[1]).join(' · ');

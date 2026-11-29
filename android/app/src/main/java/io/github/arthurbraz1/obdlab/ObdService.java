@@ -87,7 +87,7 @@ public class ObdService extends Service implements SensorEventListener, Location
         if (ACTION_STOP.equals(action)) { shutdown(); return START_NOT_STICKY; }
         autoStarted = intent != null && intent.getBooleanExtra("auto", false);
         startInForeground(autoStarted ? "Car detected · looking for the OBD adapter…" : "Connecting to the adapter…");
-        if (!running) begin(ACTION_DISCOVER.equals(action) ? "discover" : "drive");
+        if (!running && !stop) begin(ACTION_DISCOVER.equals(action) ? "discover" : "drive");
         return START_STICKY;
     }
 
@@ -329,7 +329,11 @@ public class ObdService extends Service implements SensorEventListener, Location
             type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
             if (has(Manifest.permission.ACCESS_FINE_LOCATION)) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
             try { startForeground(NID, n, type); }
-            catch (Exception e) { startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE); }
+            catch (Exception e) {
+                // location refused from the background, or Bluetooth permission missing: retry without location, else give up quietly
+                try { startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE); }
+                catch (Exception e2) { lastStatus = "Bluetooth permission missing: open OBD Lab"; stop = true; stopSelf(); }
+            }
         } else startForeground(NID, n);
     }
 

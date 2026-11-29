@@ -401,6 +401,10 @@ function streetify(tr,L0,g,dk){const toLL=(x,y)=>[y/g.ky+g.la0,x/g.kx+g.lo0];let
  const span=Math.max(la2-la1,(lo2-lo1)*Math.cos(((la1+la2)/2)*Math.PI/180),0.002),zoom=Math.max(3,Math.min(17,Math.log2(360/span)-0.6));
  const L={...L0,map:{style:dk?'carto-darkmatter':'carto-positron',center:{lat:(la1+la2)/2,lon:(lo1+lo2)/2},zoom},shapes:[],annotations:[]};delete L.xaxis;delete L.yaxis;return [out,L]}
 $('#mpStreet').onchange=()=>renderMap();
+// map tiles unavailable (offline, blocked): fall back to the drawing instead of leaving an empty map
+const tilesFailed=()=>{if($('#mpStreet')?.checked){$('#mpStreet').checked=false;toast('Street map unavailable (offline?): showing the drawing instead.');if(TAB==='map')renderMap()}};
+addEventListener('error',e=>{if(/Map error|maplibre|tiles?/i.test(String(e.message||e.error?.message||''))){e.preventDefault();tilesFailed()}});
+addEventListener('unhandledrejection',e=>{if(/Map error|maplibre|style/i.test(String(e.reason?.message||e.reason||''))){e.preventDefault();tilesFailed()}});
 function renderMap(){const S=cur,g=geo(S),el=$('#mapPlot');
  const B0=$('#mpCmp').value;$('#mpCmp').innerHTML='<option value="">None</option>'+SESS.filter(s=>s!==S).map(s=>`<option value="${s.id}"${s.id===B0?' selected':''}>${esc(s.name)}</option>`).join('');
  const opts=[];if(S.fuel?.ok)opts.push(['fuel100','Fuel per 100 m stretch']);if($('#mpCmp').value&&S.fuel?.ok)opts.push(['diff','Difference vs compared log']);

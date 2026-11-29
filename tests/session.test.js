@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createSession, pumpJs } from '../src/core/session.js';
+import { createSession, pumpJs, gearClusters } from '../src/core/session.js';
 import { createSimLink } from '../src/core/sim.js';
 import { memoryStore } from '../src/core/coach.js';
 
@@ -42,4 +42,34 @@ describe('live session against the simulated car', () => {
     expect(v.length).toBeGreaterThan(5);
     expect(Math.min(...v)).toBeGreaterThan(15);         // raw bytes would be 3–17; scaled back to ~20–99 kPa
   }, 15000);
+
+  it('asks which car it is when the VIN matches none, and closes when the driver answers', async () => {
+    const a = { ...carA, identity: { vins: ['AAAAAAAAAAAAAAAAA'], fingerprints: [] } }, b = { ...carB, identity: { vins: ['BBBBBBBBBBBBBBBBB'], fingerprints: [] } };
+    const sess = createSession({ vehicles: [a, b], store: memoryStore(), simulated: true, settings: { preferred: 'car-b' } });
+    const link = createSimLink({ kmh1000: carA.kmh1000, onMotion: () => {}, onGps: () => {} });
+    const p = pumpJs(sess.drive('demo'), link, { onYield: () => sess.setNow(performance.now()), onError: () => {} });
+    await new Promise(r => setTimeout(r, 3500));
+    const ask = sess.drainEvents().find(e => e.type === 'askVehicle');
+    expect(ask).toMatchObject({ open: true, guess: 'car-b' });
+    expect(ask.cars.map(c => c.id)).toEqual(['car-a', 'car-b']);
+    sess.request('vehicle', 'car-a');
+    await new Promise(r => setTimeout(r, 1500));
+    p.stop();
+    const ev = sess.drainEvents();
+    expect(ev.find(e => e.type === 'askVehicle' && !e.open)).toBeTruthy();
+    expect(ev.find(e => e.type === 'learnIdentity')).toMatchObject({ vid: 'car-a' });
+    expect(sess.vehicle()).toBe('car-a');
+  }, 10000);
+});
+
+describe('learning gears of a car added without its gearing', () => {
+  it('finds the gears from steady speed/rpm ratios and fills in an unseen first gear', () => {
+    const real = [6.6, 12.2, 19.3, 26.2, 31.5], H = {};
+    for (let g = 1; g < 5; g++) for (let i = 0; i < 200; i++) { const r = real[g] * (1 + (Math.random() - 0.5) * 0.02), k = Math.round(Math.log(r) / Math.log(1.015)); H[k] = (H[k] || 0) + 1; }
+    for (let i = 0; i < 60; i++) { const k = Math.round(Math.log(4 + Math.random() * 40) / Math.log(1.015)); H[k] = (H[k] || 0) + 1; }   // clutch-in noise
+    const k = gearClusters(H);
+    expect(k.length).toBe(5);
+    k.slice(1).forEach((x, i) => expect(Math.abs(x - real[i + 1]) / real[i + 1]).toBeLessThan(0.03));
+    expect(Math.abs(k[0] - real[0]) / real[0]).toBeLessThan(0.12);
+  });
 });

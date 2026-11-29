@@ -45,7 +45,7 @@ async function loadCars() {
     const coach = await store.getDoc(v.id, 'coach'), learning = await store.getDoc(v.id, 'learning');
     const exps = (await store.items(v.id, 'experiments')).filter(e => !e.done);
     const fu = (await store.items(v.id, 'fillups')).filter(x => x.price > 0).sort((a, b) => b.at - a.at)[0];
-    CARS.push({ exps, price: fu?.price || 0, id: v.id, name: v.name, identity: v.identity || { vins: [], fingerprints: [] }, kmh1000, cc: v.cc, ve: v.ve, coach: coach && validProfile({ ...coach, kmh1000: coach.kmh1000 || kmh1000 }) ? { ...coach, kmh1000: coach.kmh1000 || kmh1000 } : null, learning: learning || {} });
+    CARS.push({ exps, price: fu?.price || 0, id: v.id, name: v.name, gearsLearned: !!v.gearsLearned, identity: v.identity || { vins: [], fingerprints: [] }, kmh1000, cc: v.cc, ve: v.ve, coach: coach && validProfile({ ...coach, kmh1000: coach.kmh1000 || kmh1000 }) ? { ...coach, kmh1000: coach.kmh1000 || kmh1000 } : null, learning: learning || {} });
   }
   setGarage(G);
   if (!CARS.find(c => c.id === CURVID)) CURVID = CARS[0]?.id || null;
@@ -61,11 +61,11 @@ function profileOf(vid) {
 function experimentFor(c) { const e = c.exps?.[0]; if (!e) return null; const v = variantFor(e, (e.runs || []).length + (LS.get('expTick.' + e.id, 0))); return { id: e.id, variant: v.name, floor: v.floor }; }
 function withVariant(c) { const x = experimentFor(c); if (!x || !c.coach && !c.kmh1000) return c.coach; const base = c.coach || { type: 'obd-coach-profile', v: 1, kmh1000: c.kmh1000 }; return { ...base, floor: { ...(base.floor || {}), ...x.floor }, experiment: x }; }
 const sessionConfig = () => ({
-  vehicles: CARS.map(c => ({ id: c.id, name: c.name, identity: c.identity, kmh1000: c.kmh1000, cc: c.cc, ve: c.ve, price: c.price, coach: withVariant(c) })),
+  vehicles: CARS.map(c => ({ id: c.id, name: c.name, gearsLearned: c.gearsLearned, identity: c.identity, kmh1000: c.kmh1000, cc: c.cc, ve: c.ve, price: c.price, coach: withVariant(c) })),
   learned: Object.fromEntries(CARS.map(c => [c.id, c.learning || {}])),
   settings: { listen: !!SET.listen, listenCal: LS.get('listen', null), gps: SET.gps, hillHints: !!SET.hillHints, preferred: CURVID },
 });
-async function pushConfig() { if (NATIVE) await Obd.setConfig({ config: sessionConfig() }); }
+async function pushConfig() { if (NATIVE) await Obd.setConfig({ config: sessionConfig() }); else if (WEB && !WEB.demo) WEB.sess.setVehicles(sessionConfig().vehicles); }
 
 /* ================= SHIFT SHEET & PROFILE SCREEN ================= */
 function sheetRows() { const c = createCoach({ profile: PROF, store: memoryStore() }); return c.sheetRows(); }
@@ -160,7 +160,9 @@ function message(o, P) {
   return ['', ''];
 }
 function renderDrive(o) {
-  CUR = o; const V = o.V || {}, P = o.P, g = o.g;
+  CUR = o;
+  if (o.ask && $('#askCar').hidden && Date.now() > ASK.quiet) openAsk({ guess: o.vid });
+  else if (!o.ask && !$('#askCar').hidden && Date.now() > ASK.quiet) closeAsk(); const V = o.V || {}, P = o.P, g = o.g;
   // gear: confirmed, or the last one (dimmed) while the next is being confirmed; N only when really coasting in neutral
   const gEl = $('#gear');
   if (g) { gEl.textContent = g; gEl.className = ''; }
@@ -210,19 +212,52 @@ function needleFrame() {
 requestAnimationFrame(needleFrame);
 const status = (t, c = '') => { $('#status').textContent = t; $('#status').className = 'pill ' + c; };
 
+/* ================= "WHICH CAR IS THIS?" (the car wasn't recognised by its VIN) ================= */
+const ASK = { quiet: 0, t: null, left: 0, vin: null };
+function sessReq(kind, arg) {
+  if (NATIVE && !WEB) return Obd.request({ kind, arg }).catch(() => {});
+  if (WEB && !WEB.demo) WEB.sess.request(kind, arg);
+}
+function openAsk(e = {}) {
+  if (e.vin) ASK.vin = e.vin;
+  const cars = (e.cars?.length ? e.cars : CARS).map(c => ({ id: c.id, name: c.name }));
+  $('#askWhy').textContent = `It didn't match any of your cars${ASK.vin ? ` (VIN ending ${ASK.vin.slice(-6)})` : ''}. Gears are checked meanwhile, so you can also just keep driving.`;
+  $('#askList').innerHTML = cars.map(c => `<button data-vid="${esc(c.id)}" class="${c.id === e.guess ? 'guess' : 'ghost'}">${esc(c.name)}</button>`).join('');
+  $('#askCar').hidden = false; ASK.left = 45; tickAsk(); clearInterval(ASK.t); ASK.t = setInterval(tickAsk, 1000);
+}
+function tickAsk() { $('#askLeft').textContent = `(${ASK.left} s)`; if (ASK.left-- <= 0) askLater(); }
+function closeAsk() { clearInterval(ASK.t); ASK.t = null; $('#askCar').hidden = true; }
+function askLater() { ASK.quiet = Date.now() + 3000; closeAsk(); sessReq('askDismiss'); }     // no answer = keep guessing from the gears
+$('#askLater').onclick = askLater;
+$('#askList').onclick = ev => {
+  const b = ev.target.closest('button[data-vid]'); if (!b) return;
+  ASK.quiet = Date.now() + 3000; closeAsk(); sessReq('vehicle', b.dataset.vid);
+};
+$('#askNew').onclick = async () => {
+  ASK.quiet = Date.now() + 5000; closeAsk();
+  // no typing while driving: a placeholder name now, named on the summary screen after the drive
+  let name = 'New car' + (ASK.vin ? ' …' + ASK.vin.slice(-4) : ''), n = 2; while (CARS.some(c => c.name === name)) name = 'New car ' + n++;
+  const v = await store.saveVehicle({ name, gears: [], final: null, tyre: '', kmh1000: [], gearsLearned: true, cc: 1000, ve: 0.8 });
+  LS.set('nameCar', v.id); await loadCars(); await pushConfig(); sessReq('vehicle', v.id);
+  toast(`Added “${name}”. Its gears are learned as you drive; name it after the drive.`);
+  if (isConnected()) syncSafe();
+};
+
 /* ================= RUNNING A DRIVE ================= */
 let DRIVING = false, REPLAY = null, WEB = null, wake = null;
 async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch {} }
 function handleEvent(e) {
   if (e.type === 'status') status(e.text, e.level === 'bad' ? 'bad' : e.level === 'warn' ? 'warn' : 'ok');
-  else if (e.type === 'vehicle') { CURVID = e.vid; LS.set('vid', e.vid); PROF = profileOf(e.vid); toast(`${e.name} (${e.why})`); renderCarSel(); }
+  else if (e.type === 'askVehicle') { if (e.open) openAsk(e); else closeAsk(); }
+  else if (e.type === 'vehicle') { if (e.confirmed) closeAsk(); CURVID = e.vid; LS.set('vid', e.vid); PROF = profileOf(e.vid); toast(`${e.name} (${e.why})`); renderCarSel(); }
   else if (e.type === 'stopped' && DRIVING && !REPLAY) finishNativeDrive();
-  if (['identity', 'learnIdentity', 'codes', 'cleared', 'freeze', 'listenCal'].includes(e.type) && !WEB?.demo) storeEvent(e);
+  if (['identity', 'learnIdentity', 'learnGears', 'codes', 'cleared', 'freeze', 'listenCal'].includes(e.type) && !WEB?.demo) storeEvent(e);
 }
 // events the drive produced → per-car store (synced with the computer)
 async function storeEvent(e) {
   try {
     if (e.type === 'identity') { LS.set('lastIdentity', { ...e, at: Date.now() }); renderVinfo(); }
+    if (e.type === 'learnGears') { const v = await store.vehicle(e.vid); if (v && !gearSpeeds({ ...JSON.parse(JSON.stringify(GENERIC)), ...v })) { v.kmh1000 = e.kmh1000; v.gearsLearned = true; await store.saveVehicle(v); await loadCars(); } }
     if (e.type === 'learnIdentity') { const v = await store.vehicle(e.vid); if (v) { v.identity = rememberIdentity(v.identity, e.identity); await store.saveVehicle(v); } }
     if (e.type === 'codes' && e.vid) { await store.addItem(e.vid, 'codes', { at: e.at, stored: e.stored, pending: e.pending, permanent: e.permanent, mil: e.mil, readiness: e.readiness }); renderCodes(); }
     if (e.type === 'cleared' && e.vid) { await store.addItem(e.vid, 'codes', { at: e.at, cleared: true, ok: e.ok, stored: [], pending: [] }); toast(e.ok ? 'Codes cleared.' : 'The car did not confirm the clear.'); }
@@ -314,6 +349,11 @@ async function syncSafe() { if (!isConnected()) { try { await connectDrive(false
 /* ================= SUMMARY ================= */
 let SUMT = null;
 const scoreCls = s => s == null ? '' : s >= 75 ? 'g' : s >= 55 ? 'y' : 'r';
+$('#sumNameOk').onclick = async () => {
+  const name = $('#sumNameIn').value.trim(), vid = LS.get('nameCar', null); if (!name || !vid) return;
+  const v = await store.vehicle(vid); if (v) { v.name = name; await store.saveVehicle(v); }
+  LS.set('nameCar', null); $('#sumName').hidden = true; await loadCars(); renderCarSel(); toast('Saved: ' + name); if (isConnected()) syncSafe();
+};
 async function openSummary(T, mins, ctx = {}) {
   SUMT = { T, ctx };
   if (!T) { renderHome(); show('home'); return; }
@@ -330,6 +370,7 @@ async function openSummary(T, mins, ctx = {}) {
   const fo = T.followed || { up: 0, down: 0 }, pr = T.prompts || { up: 0, down: 0 }, pc = (a, b) => b > 5 ? fmt(a / b * 100, 0) + ' %' : '–';
   $('#sumGrid').innerHTML = '<table>' + [['Time in the green band', pc(T.greenT, T.inGearT)], ['Prompts followed', `${fo.up + fo.down} of ${pr.up + pr.down}`], ['Coasting with fuel cut', fmt(T.cutT, 0) + ' s'], ['Rolling in neutral', fmt(T.neutralT, 0) + ' s'], ['Idling', `${fmt(T.idleT / 60, 1)} min (${fmt(T.idleL * 1000, 0)} mL)`], ['Lugging', fmt(T.lugT, 0) + ' s']].map(([a, b]) => `<tr><td>${a}</td><td class="num">${b}</td></tr>`).join('') + '</table>';
   $('#btnShare').hidden = !!ctx.demo || !!ctx.replay;
+  $('#sumName').hidden = !(ctx.vid && LS.get('nameCar', null) === ctx.vid); $('#sumNameIn').value = '';
   show('sum'); routeMap(ctx);
 }
 // route coloured by instant fuel efficiency (from the drive's own CSV)
@@ -614,3 +655,5 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 })();
 // hooks for automated tests
 window.__phone = { renderDrive, openSummary, startDrive, endDrive, get CARS() { return CARS; } };
+// test hook for the automated UI checks (only with ?qa in the address)
+if (/[?&]qa\b/.test(location.search)) window.__qa = { handleEvent, openSummary, renderDrive, LS, cars: () => CARS };

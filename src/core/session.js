@@ -34,8 +34,11 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
 
   // ---- car & coach ----
   let vid = null, vehicle = null;
+  const learnedK = {};          // gear speeds learned from this car's driving, for cars whose gearing isn't known
+  let askOpen = false;          // "which car is this?" waiting for the driver
   const coachProfileOf = v => {
-    const p = v?.coach && validProfile(v.coach) ? v.coach : { type: 'obd-coach-profile', v: 1, kmh1000: v?.kmh1000 || [], ...(v?.coach || {}) };
+    const known = v?.kmh1000?.length ? v.kmh1000 : (v && learnedK[v.id]) || [];
+    const p = v?.coach && validProfile(v.coach) ? v.coach : { type: 'obd-coach-profile', v: 1, kmh1000: known, ...(v?.coach || {}), ...(v?.coach?.kmh1000?.length ? {} : { kmh1000: known }) };
     if (v) { p.vehicle = v.name; if (!p.cc && v.cc) p.cc = v.cc; if (!p.ve && v.ve) p.ve = v.ve; }
     // this car's speedometer/tyre offset, learned while identifying it (gears are detected against the real ratios)
     const sc = v && store?.get ? store.get('gearscale:' + v.id, 1) : 1;
@@ -49,8 +52,9 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
   function useVehicle(id, why, prov = false) {
     const v = vehicles.find(x => x.id === id); if (!v) return;
     provisional = prov; vid = id; vehicle = v; coach.setProfile(coachProfileOf(v));
+    if (!prov && askOpen) { askOpen = false; emit({ type: 'askVehicle', open: false }); }
     FE = new FeatureEngine({ ...(learned.global || {}), ...(learned[id] || {}) });
-    emit({ type: 'vehicle', vid: id, name: v.name, why });
+    emit({ type: 'vehicle', vid: id, name: v.name, why, confirmed: !prov });
   }
   if (vehicles.length === 1) useVehicle(vehicles[0].id, 'only car');
   else if (settings.preferred && vehicles.some(v => v.id === settings.preferred)) useVehicle(settings.preferred, 'selected in the app', true);
@@ -115,6 +119,26 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
   api.gyro = (x, y, z, t) => { GYRO = [x, y, z]; coach.gyro(x, y, z, t ?? now); };
   api.setNow = t => { now = t; };
 
+  // ---- learning the gearing of a car added without it (from steady speed/rpm ratios) ----
+  const GH = {}; let ghPrev = NaN, ghN = 0, ghLast = 0;
+  const ghMerge = (a, b) => { const o = { ...a }; for (const k in b) o[k] = (o[k] || 0) + b[k]; return o; };
+  function learnGearsTick() {
+    if (!(V.spd > 5 && V.rpm > 900)) { ghPrev = NaN; return; }
+    const r = V.spd / V.rpm * 1000;
+    if (Math.abs(r - ghPrev) / r < 0.02 && r > 3 && r < 60) { const b = Math.round(Math.log(r) / Math.log(1.015)); GH[b] = (GH[b] || 0) + 1; ghN++; }
+    ghPrev = r;
+    // cars without known gearing: refresh the learned gears every ~30 s of driving
+    if (vehicle && (!vehicle.kmh1000?.length || vehicle.gearsLearned) && !provisional && now - ghLast > 30000 && ghN > 150) {
+      ghLast = now;
+      const k = gearClusters(ghMerge(store?.get ? store.get('gearhist:' + vid, {}) : {}, GH));
+      const old = learnedK[vid] || vehicle.kmh1000 || [];
+      if (k.length >= 3 && (k.length !== old.length || k.some((x, i) => Math.abs(x - old[i]) / x > 0.02))) {
+        learnedK[vid] = k; if (!vehicle.kmh1000?.length) coach.setProfile(coachProfileOf(vehicle));
+        emit({ type: 'learnGears', vid, kmh1000: k });
+      }
+    }
+  }
+
   // ---- coach tick (after each fresh rpm/speed) ----
   let lastO = null, lastF = {};
   function tick() {
@@ -122,10 +146,11 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
     const T = coach.TRIP;
     lastF = FE.tick({ now, V, geo: GEO, tripKm: T.km, tripL: T.L });
     // auto vehicle by gear ratios when the identity was unknown
-    if ((!vid || provisional) && vehicles.length > 1 && V.spd > 15 && V.rpm > 1100) {
+    learnGearsTick();
+    if ((!vid || provisional) && vehicles.length >= 1 && V.spd > 15 && V.rpm > 1100) {
       ratioSamples.push(V.spd / V.rpm * 1000);
       if (ratioSamples.length >= 40 && ratioSamples.length % 20 === 0) {
-        const g = guessVehicleFromRatios(ratioSamples, vehicles.map(v => ({ id: v.id, kmh1000: v.kmh1000 || [] })));
+        const g = guessVehicleFromRatios(ratioSamples, vehicles.filter(v => v.kmh1000?.length).map(v => ({ id: v.id, kmh1000: v.kmh1000 })));
         if (g?.confident) {
           if (store?.set && g.scale) store.set('gearscale:' + g.vid, g.scale);
           useVehicle(g.vid, g.vid === vid ? 'confirmed by gear ratios' : 'gear ratios');
@@ -134,7 +159,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
       }
     }
     record(o);
-    lastO = { ...o, f: lastF, rs: { ...RS }, vid, car: vehicle?.name || null, km: T.km, L: T.L, now, V: { ...V }, P: coach.C.prompt ? { dir: coach.C.prompt.dir, to: coach.C.prompt.to } : null, grSrc: coach.GR.src || null, grOk: !!coach.GR.ok, lastG: coach.C.lastG || null, lastGAt: coach.C.lastGAt || 0, tripStart: T.start, ectRange: coach.profile.ect, wall: clock() };
+    lastO = { ...o, ask: askOpen, f: lastF, rs: { ...RS }, vid, car: vehicle?.name || null, km: T.km, L: T.L, now, V: { ...V }, P: coach.C.prompt ? { dir: coach.C.prompt.dir, to: coach.C.prompt.to } : null, grSrc: coach.GR.src || null, grOk: !!coach.GR.ok, lastG: coach.C.lastG || null, lastGAt: coach.C.lastGAt || 0, tripStart: T.start, ectRange: coach.profile.ect, wall: clock() };
     return lastO;
   }
 
@@ -156,8 +181,16 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
     identity = { vin: vin || null, fingerprint: fp, calIds, protocol, info: vin ? vinInfo(vin) : null };
     emit({ type: 'identity', ...identity, ecuName, supported: [...SUP], link: linkInfo });
     const m = matchVehicle(vehicles, identity);
+    const knownIds = v => (v.identity?.vins?.length || 0) + (v.identity?.fingerprints?.length || 0) > 0;
     if (m) useVehicle(m, vin ? 'VIN' : 'fingerprint');
-    else if (vehicles.length > 1) status(`new car? (${vin || 'no VIN'}) · choosing by gear ratios once moving`, 'warn');
+    else if (vehicles.length === 1 && !knownIds(vehicles[0])) emit({ type: 'learnIdentity', vid: vehicles[0].id, identity });   // first drive with the only car
+    else {
+      // not recognised: keep the likeliest car for now, ask the driver, and keep checking the gear ratios meanwhile
+      if (vid) provisional = true;
+      askOpen = true;
+      emit({ type: 'askVehicle', open: true, vin: vin || null, guess: vid, cars: vehicles.map(v => ({ id: v.id, name: v.name })) });
+      status(`car not recognised (${vin ? 'VIN …' + vin.slice(-6) : 'no VIN'}) · which car is this?`, 'warn');
+    }
   }
   function* readCodes() {
     const stored = decodeDTCs(yield* tryCmd('03', 4000), 3), pending = decodeDTCs(yield* tryCmd('07', 4000), 7), permanent = decodeDTCs(yield* tryCmd('0A', 4000), 10);
@@ -180,6 +213,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
       else if (q.kind === 'clear') { const r = yield* tryCmd('04', 6000); emit({ type: 'cleared', vid, at: clock(), ok: /44/.test(r) }); yield* readCodes(); }
       else if (q.kind === 'freeze') yield* freezeFrame();
       else if (q.kind === 'vehicle') { useVehicle(q.arg, 'chosen'); if (identity) emit({ type: 'learnIdentity', vid: q.arg, identity }); }
+      else if (q.kind === 'askDismiss') { if (askOpen) { askOpen = false; emit({ type: 'askVehicle', open: false, dismissed: true }); } }
     }
   }
 
@@ -293,6 +327,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
   api.setSettings = s => { Object.assign(SET, s); coach.setOptions({ hillHints: !!SET.hillHints }); };
   api.setVehicles = list => { vehicles = list; if (vid) useVehicle(vid, 'refresh', provisional); };
   api.vehicle = () => vid;
+  api.learnedGears = () => gearClusters(GH);
   api.coach = coach;
   api.values = () => ({ ...X });
   // end of drive: summary (score, cost, tips) + this car's recent coolant history for the cold-engine check
@@ -304,7 +339,9 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
       info.sum = summarize(coach.TRIP, mins, { lug: coach.profile.lug?.rpm, ect: coach.profile.ect, price: car.price || 0, history: hist });
       if (mins > 3 && store?.set) store.set(hk, [...hist, { at: start, mins, maxEct: coach.TRIP.maxEct }].slice(-12));
       info.car = car.name || null;
+      if (store?.set && ghN > 50) store.set('gearhist:' + vid, ghMerge(store.get('gearhist:' + vid, {}), GH));
     }
+    info.provisional = provisional;
     return info;
   };
   return api;
@@ -338,4 +375,21 @@ export function pumpJs(gen, link, { onError, nowFn = () => performance.now(), on
   };
   setTimeout(() => step('next'), 0);
   return { stop() { stopped = true; clearTimeout(timer); waiter = null; } };
+}
+
+// Gear speeds (km/h per 1000 rpm) from a histogram of steady speed/rpm ratios: bins are 1.5 % wide in log space.
+// Each gear shows up as a peak; peaks closer than 12 % are the same gear.
+export function gearClusters(H) {
+  const bins = Object.keys(H).map(Number).sort((a, b) => a - b); if (!bins.length) return [];
+  const tot = bins.reduce((a, b) => a + H[b], 0), sm = b => (H[b - 1] || 0) * 0.5 + (H[b] || 0) + (H[b + 1] || 0) * 0.5;
+  const floor = Math.max(10, tot * 0.04), peaks = [];
+  for (let b = bins[0]; b <= bins[bins.length - 1]; b++) { const v = sm(b); if (v >= floor && v >= sm(b - 1) && v > sm(b + 1)) peaks.push(b); }
+  const val = b => { let w = 0, s = 0; for (let k = b - 2; k <= b + 2; k++) { const c = H[k] || 0; w += c; s += c * Math.pow(1.015, k); } return s / w; };
+  const out = [];
+  for (const b of peaks) { const r = val(b); if (out.length && r / out[out.length - 1].r < 1.12) { if (sm(b) > out[out.length - 1].n) out[out.length - 1] = { r, n: sm(b) }; } else out.push({ r, n: sm(b) }); }
+  const k = out.map(x => x.r);
+  // low gears are often never held steady above 5 km/h; a first gear is almost always under 9 km/h per 1000 rpm,
+  // so fill the missing low gears from the step between the lowest two (steps widen ~15 % per gear going down)
+  if (k.length >= 2) { let step = k[1] / k[0]; while (k[0] > 9 && k.length < 7) { step *= 1.15; k.unshift(k[0] / step); } }
+  return k.map(x => +x.toFixed(2));
 }

@@ -83,6 +83,14 @@ body.moving #btnStop{display:none}
  .stats{grid-column:2;grid-row:4;grid-template-columns:1fr 1fr;padding-left:0}
 }
 /* full-screen shift cue */
+#askCar{position:fixed;inset:0;z-index:60;background:rgba(6,14,22,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+#askCar[hidden]{display:none!important}
+#askCar .askIn{background:var(--panel);border-radius:16px;padding:18px;width:min(460px,100%);display:flex;flex-direction:column;gap:10px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+#askCar h2{margin:0;font:700 26px/1.1 var(--num)}#askCar p{margin:0}
+#askList{display:flex;flex-direction:column;gap:10px}
+#askList button{min-height:64px;font:700 22px/1 var(--num);text-align:left;padding:0 18px}
+#askList button.guess::after{content:' · likely';font:500 14px var(--txt);opacity:.8}
+#askNew,#askLater{min-height:52px}
 #flood{position:fixed;inset:0;z-index:50;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:0;transition:opacity .25s;color:#06120a}
 #flood.on{opacity:1;transition:opacity .05s}
 #flood.up{background:var(--up)}#flood.down{background:var(--down)}
@@ -232,6 +240,12 @@ body.night #flood.up{background:#1d6b3a;color:#d9f5e3}body.night #flood.down{bac
 <section class="screen" id="drive" hidden>
  <div id="flood" aria-live="assertive"><div class="fa"></div><div class="ft"></div></div>
  <div id="leds" aria-hidden="true"></div>
+ <div id="askCar" role="dialog" aria-labelledby="askT" hidden>
+  <div class="askIn"><h2 id="askT">Which car is this?</h2><p class="small muted" id="askWhy"></p>
+   <div id="askList"></div>
+   <button class="ghost" id="askNew">Add new vehicle</button>
+   <button class="ghost" id="askLater">Not now <span class="small muted" id="askLeft"></span></button></div>
+ </div>
  <div class="top"><span class="pill" id="status">connecting…</span><span class="grow" id="topCar"></span><span id="grade"></span><button class="ghost small" id="btnStop">End drive</button></div>
  <div id="gauge">
   <svg viewBox="0 0 200 170" aria-hidden="true">
@@ -251,6 +265,7 @@ body.night #flood.up{background:#1d6b3a;color:#d9f5e3}body.night #flood.down{bac
  <div class="row"><h1 class="grow">Drive summary</h1><button class="ghost small" id="btnSumDone">Close</button></div>
  <p class="small muted" id="sumWhen"></p>
  <p class="small" id="sumReplay" hidden></p>
+ <div class="card stack" id="sumName" hidden><b>Name the new car</b><span class="small muted">Its gearing is learned from your driving; you can add the real specs on the computer later.</span><div class="row"><input id="sumNameIn" class="grow" maxlength="40" placeholder="e.g. Dad's car"><button id="sumNameOk">Save</button></div></div>
  <div id="sumHead"><div id="sumScore" aria-label="score">–</div><div id="sumStats"></div></div>
  <p class="small muted" id="sumVs" style="margin:10px 0 0"></p>
  <div class="card" id="sumMap" hidden></div>

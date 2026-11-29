@@ -124,7 +124,8 @@ public class ObdPlugin extends Plugin {
     public void request(PluginCall call) {
         if (ObdService.instance == null) { call.reject("Not connected to the car"); return; }
         Object arg = call.getData().opt("arg");
-        ObdService.instance.request(call.getString("kind"), arg == null || arg == JSONObject.NULL ? null : JSONObject.wrap(arg).toString());
+        // the engine JSON-parses the argument: strings must arrive quoted
+        ObdService.instance.request(call.getString("kind"), arg == null || arg == JSONObject.NULL ? null : arg instanceof String ? JSONObject.quote((String) arg) : JSONObject.wrap(arg).toString());
         call.resolve();
     }
 

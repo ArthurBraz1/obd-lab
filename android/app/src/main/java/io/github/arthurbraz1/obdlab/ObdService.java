@@ -45,7 +45,7 @@ import java.util.concurrent.CopyOnWriteArraySet;
  * streams the Torque-compatible CSV to storage and publishes the live state to the app and the bubble.
  */
 public class ObdService extends Service implements SensorEventListener, LocationListener {
-    public static final String ACTION_START = "start", ACTION_STOP = "stop", ACTION_DISCOVER = "discover";
+    public static final String ACTION_START = "start", ACTION_STOP = "stop", ACTION_DISCOVER = "discover", ACTION_CHOOSE = "choose";
     static final String CH = "drive";
     static final int NID = 7;
 
@@ -85,6 +85,13 @@ public class ObdService extends Service implements SensorEventListener, Location
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? ACTION_START : String.valueOf(intent.getAction());
         if (ACTION_STOP.equals(action)) { shutdown(); return START_NOT_STICKY; }
+        if (ACTION_CHOOSE.equals(action)) {   // answer from the "Which car is this?" notification
+            String vid = intent.getStringExtra("vid");
+            if (vid != null) request("vehicle", JSONObject.quote(vid));
+            getSystemService(NotificationManager.class).cancel(11);
+            if (!running) { stopSelf(); return START_NOT_STICKY; }
+            return START_STICKY;
+        }
         autoStarted = intent != null && intent.getBooleanExtra("auto", false);
         startInForeground(autoStarted ? "Car detected · looking for the OBD adapter…" : "Connecting to the adapter…");
         if (!running && !stop) begin(ACTION_DISCOVER.equals(action) ? "discover" : "drive");
@@ -186,6 +193,31 @@ public class ObdService extends Service implements SensorEventListener, Location
         stopSelf();
     }
 
+    /** "Which car is this?" when the car wasn't recognised and the app isn't on screen: one button per car (up to two) + open the app. */
+    private void askNotice(JSONObject e) {
+        try {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (!e.optBoolean("open")) { nm.cancel(11); return; }
+            if (appVisible) return;                        // the app shows its own card
+            if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel("ask") == null)
+                nm.createNotificationChannel(new NotificationChannel("ask", "Questions during a drive", NotificationManager.IMPORTANCE_HIGH));
+            PendingIntent open = PendingIntent.getActivity(this, 3, new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            NotificationCompat.Builder b = new NotificationCompat.Builder(this, "ask")
+                    .setSmallIcon(android.R.drawable.stat_notify_more)
+                    .setContentTitle("Which car is this?")
+                    .setContentText("Not recognised. Tap your car, or keep driving and it's guessed from the gears.")
+                    .setPriority(NotificationCompat.PRIORITY_HIGH).setContentIntent(open).setAutoCancel(true).setTimeoutAfter(120000);
+            JSONArray cars = e.optJSONArray("cars");
+            for (int i = 0; cars != null && i < cars.length() && i < 2; i++) {
+                JSONObject c = cars.getJSONObject(i);
+                PendingIntent pi = PendingIntent.getService(this, 20 + i, new Intent(this, ObdService.class).setAction(ACTION_CHOOSE).putExtra("vid", c.optString("id")), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                b.addAction(0, c.optString("name"), pi);
+            }
+            b.addAction(0, cars != null && cars.length() > 2 ? "Other / new" : "New car", open);
+            nm.notify(11, b.build());
+        } catch (Exception ignored) { }
+    }
+
     /** "Drive saved" notification: distance, km/L, cost, score and the one thing to work on. */
     private void doneNotice(JSONObject info) {
         try {
@@ -256,6 +288,7 @@ public class ObdService extends Service implements SensorEventListener, Location
                     if ("status".equals(type)) { status(e.optString("text"), "bad".equals(e.optString("level"))); continue; }
                     if ("trip".equals(type)) { openTrip(e.optString("file")); }
                     if ("prompt".equals(type) && bubble != null) bubble.pulse();
+                    if ("askVehicle".equals(type)) askNotice(e);
                     if (!"prompt".equals(type) && !"discover".equals(type)) appendLine(new File(getFilesDir(), "events.jsonl"), e.toString());
                     for (Listener l : LISTENERS) l.onEvent(e.toString());
                 }

@@ -245,7 +245,7 @@ function fuel(S){const G=S.grid,M=S.masks,P=S.profile,n=G.t.length,dt=S.dt,fp=fu
  let hw=0;if(G.speed)for(let i=0;i<n;i++)if(G.speed[i]>70)hw+=G.speed[i]*dt/3600;F.hwShare=km>0?hw/km:0;
  const R=P.ref||{},x=fp.x,mix=(g,e)=>g&&e?1/((1-x)/g+x/e):(x===0?g:x===1?e:null);const rc=mix(R.cg,R.ce),rh=mix(R.hg,R.he);
  F.refKml=rc&&rh?1/((1-F.hwShare)/rc+F.hwShare/rh):(rc||rh||null);S.fuel=F}
-function gears(S){const G=S.grid,M=S.masks,n=G.t.length;S.gearInfo=null;S.gearKnown=false;if(!G.ratio)return;const known=gearSpeeds(S.profile);let peaks;
+function gears(S){const G=S.grid,M=S.masks,n=G.t.length;S.gearInfo=null;S.gearKnown=false;if(!G.ratio)return;const known=gearSpeeds(S.profile)||(S.profile.kmh1000?.length>=3?S.profile.kmh1000:null);let peaks;
  if(known)peaks=known.map(r=>({r}));else{const bw=0.4,H=new Array(200).fill(0);let tot=0;
   for(let i=0;i<n;i++){const r=G.ratio[i];if(isFinite(r)&&!M.decel[i]&&(!G.accel||Math.abs(G.accel[i])<1.2)){const b=Math.floor(r/bw);if(b>=0&&b<200){H[b]++;tot++}}}
   if(tot<60)return;const sm=H.map((_,i)=>(H[i-1]||0)+2*H[i]+(H[i+1]||0));const pk=[];for(let i=1;i<199;i++)if(sm[i]>=sm[i-1]&&sm[i]>sm[i+1]&&sm[i]>tot*0.025)pk.push({r:(i+0.5)*bw,c:sm[i]});

@@ -52,3 +52,35 @@ export async function writeText(name, parent, text, mime = 'application/json') {
   })).json();
   return r.id;
 }
+
+// Remote adapter for the sync engine (src/core/store.js): folders by path, paged listing.
+export function driveRemote() {
+  const cache = new Map();
+  return {
+    async folder(path) {
+      const key = path.join('/');
+      if (cache.has(key)) return cache.get(key);
+      let parent;
+      for (let i = 0; i < path.length; i++) {
+        const k = path.slice(0, i + 1).join('/');
+        parent = cache.get(k) || await ensureFolder(path[i], parent);
+        cache.set(k, parent);
+      }
+      return parent;
+    },
+    async list(folderId) {
+      const out = []; let page = '';
+      do {
+        const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`);
+        const r = await (await call(`${API}/files?q=${q}&fields=nextPageToken,files(id,name,modifiedTime,mimeType)&pageSize=1000${page ? '&pageToken=' + page : ''}`)).json();
+        out.push(...(r.files || [])); page = r.nextPageToken || '';
+      } while (page);
+      return out;
+    },
+    read: id => readText(id),
+    async write(name, folderId, text, mime, existingId) {
+      if (existingId) { await call(`${UP}/files/${existingId}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': mime }, body: text }); return existingId; }
+      return writeText(name, folderId, text, mime);
+    },
+  };
+}

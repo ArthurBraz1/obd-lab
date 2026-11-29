@@ -351,6 +351,13 @@ function mapModel(){const S=cur,g=geo(S);if(!g)return null;const sa=segments(S,g
  const pts=[];for(let i=0;i<n;i++)if(g.ok[i]&&isFinite(val[i]))pts.push(i);let lo=pctl(pts.map(i=>val[i]),0.05),hi=pctl(pts.map(i=>val[i]),0.95);
  if(mode==='diff'){const m=Math.max(Math.abs(lo),Math.abs(hi),0.5);lo=-m;hi=m}if(!(hi>lo))hi=lo+1;
  return{S,g,sa,B,cmp,mode,val,pts,lo,hi,sc,title,unit,stops:stopList(S,g)}}
+// street-map background: the same traces, converted from metres back to latitude/longitude over map tiles
+function streetify(tr,L0,g,dk){const toLL=(x,y)=>[y/g.ky+g.la0,x/g.kx+g.lo0];let la1=90,la2=-90,lo1=180,lo2=-180;
+ const out=tr.filter(t=>t.x&&t.y&&(!t.type||/^scatter/.test(t.type))).map(t=>{const lat=[],lon=[];for(let i=0;i<t.x.length;i++){const x=t.x[i],y=t.y[i];if(x==null||y==null||!isFinite(x)||!isFinite(y)){lat.push(null);lon.push(null);continue}const [a,b]=toLL(x,y);lat.push(a);lon.push(b);la1=Math.min(la1,a);la2=Math.max(la2,a);lo1=Math.min(lo1,b);lo2=Math.max(lo2,b)}
+  const o={...t,type:'scattermap',lat,lon};delete o.x;delete o.y;delete o.xaxis;delete o.yaxis;if(o.line&&Array.isArray(o.line.color))o.line={...o.line,color:undefined};if(o.marker&&o.marker.line)o.marker={...o.marker,line:undefined};if(o.textposition)delete o.textposition;return o});
+ const span=Math.max(la2-la1,(lo2-lo1)*Math.cos(((la1+la2)/2)*Math.PI/180),0.002),zoom=Math.max(3,Math.min(17,Math.log2(360/span)-0.6));
+ const L={...L0,map:{style:dk?'carto-darkmatter':'carto-positron',center:{lat:(la1+la2)/2,lon:(lo1+lo2)/2},zoom},shapes:[],annotations:[]};delete L.xaxis;delete L.yaxis;return [out,L]}
+$('#mpStreet').onchange=()=>renderMap();
 function renderMap(){const S=cur,g=geo(S),el=$('#mapPlot');
  const B0=$('#mpCmp').value;$('#mpCmp').innerHTML='<option value="">None</option>'+SESS.filter(s=>s!==S).map(s=>`<option value="${s.id}"${s.id===B0?' selected':''}>${esc(s.name)}</option>`).join('');
  const opts=[];if(S.fuel?.ok)opts.push(['fuel100','Fuel per 100 m stretch']);if($('#mpCmp').value&&S.fuel?.ok)opts.push(['diff','Difference vs compared log']);
@@ -371,7 +378,7 @@ function renderMap(){const S=cur,g=geo(S),el=$('#mapPlot');
  const first=pts.length?pts[0]:g.ok.indexOf(1);let last=-1;for(let i=G.t.length-1;i>=0;i--)if(g.ok[i]){last=i;break}
  tr.push({type:'scatter',mode:'markers+text',x:[g.x[g.ok.indexOf(1)],g.x[last]],y:[g.y[g.ok.indexOf(1)],g.y[last]],text:['Start','End'],textposition:'top center',marker:{size:11,symbol:['circle-open','square'],color:dk?'#e8ecef':'#101418',line:{width:2}},hoverinfo:'text'});
  const L0={...base(),height:540,hovermode:'closest',margin:{l:56,r:10,t:10,b:40},xaxis:{...ax(),title:{text:'East (m)',font:{size:11}},zeroline:false},yaxis:{...ax(),title:{text:'North (m)',font:{size:11}},scaleanchor:'x',scaleratio:1,zeroline:false}};
- Plotly.react(el,tr,L0,CFG);
+ if($('#mpStreet').checked){const [t2,l2]=streetify(tr,L0,g,dk);Promise.resolve(Plotly.react(el,t2,l2,CFG)).catch(()=>{$('#mpStreet').checked=false;toast('Street map unavailable (offline?): showing the drawing instead.');renderMap()})}else Plotly.react(el,tr,L0,CFG);
  const hasG=new Uint8Array(sa.ns);for(let i=0;i<G.t.length;i++)if(g.ok[i])hasG[sa.idx[i]]=1;const segRows=[];for(let k=0;k<sa.ns;k++)if(hasG[k]&&isFinite(sa.l100[k])&&sa.km[k]>=0.06)segRows.push(k);segRows.sort((a,b)=>sa.l100[b]-sa.l100[a]);
  $('#mpSeg').innerHTML=segRows.length?'<thead><tr><th>Stretch</th><th class="n">L/100 km</th><th class="n">Avg speed</th><th class="n">Time</th></tr></thead><tbody>'+segRows.slice(0,6).map(k=>`<tr><td class="nowrap">${fmt(k*sa.len/1000,1)}–${fmt((k+1)*sa.len/1000,1)} km</td><td class="n">${fmt(sa.l100[k],1)}</td><td class="n">${fmt(sa.km[k]/(sa.t[k]/3600),0)} km/h</td><td class="n">${fmt(sa.t[k],0)} s</td></tr>`).join('')+'</tbody>':'<tbody><tr><td class="muted">Needs a fuel estimate and speed.</td></tr></tbody>';
  $('#mpStopT').innerHTML=stops.length?'<thead><tr><th>#</th><th class="n">Visits</th><th class="n">Stopped</th><th class="n">Fuel</th></tr></thead><tbody>'+stops.slice(0,6).map(s=>`<tr><td>${s.rank}</td><td class="n">${s.n}</td><td class="n">${fmt(s.dur,0)} s</td><td class="n">${S.fuel?.ok?fmt(s.L*1000,0)+' mL':'—'}</td></tr>`).join('')+'</tbody>':'<tbody><tr><td class="muted">No stops of 5 s or more.</td></tr></tbody>';

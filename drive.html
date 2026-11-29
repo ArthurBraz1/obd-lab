@@ -84,7 +84,7 @@ body.moving .parked{display:none}
 .code{font-family:ui-monospace,monospace;font-weight:800}
 a{color:var(--acc)}
 #status{max-width:58vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#carPill{max-width:42vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#carSel{max-width:42vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 </style>
 </head>
@@ -96,7 +96,7 @@ a{color:var(--acc)}
  <p class="small muted">You can come back here from Settings.</p>
 </section>
 <section class="screen" id="home" hidden>
- <div class="row"><h1 class="grow">OBD Lab</h1><span class="pill" id="carPill">no car yet</span><button class="ghost small" id="btnSync">Sync</button></div>
+ <div class="row"><h1 class="grow">OBD Lab</h1><select id="carSel" style="width:auto;max-width:46vw;padding:6px 8px;font-size:13px"></select><button class="ghost small" id="btnSync">Sync</button></div>
  <p class="muted small" style="margin:4px 0 0" id="homeNote">Live shift coach and recorder. Set everything up while parked: the controls hide once the car moves.</p>
  <div class="card stack">
   <button id="btnStart">Start drive</button>
@@ -126,6 +126,7 @@ a{color:var(--acc)}
  <div class="card stack">
   <div class="row"><b class="grow">Diagnostics</b><span class="pill" id="milPill">–</span></div>
   <div id="codesBox" class="small muted">Codes and readiness are read every time the phone connects to the car.</div>
+  <details class="small"><summary>Vehicle &amp; adapter info</summary><div id="vinfo" class="muted" style="margin-top:6px">Connect to the car once to read it.</div></details>
   <div class="row"><button class="ghost small grow" id="btnReadCodes">Read codes now</button><button class="ghost small grow" id="btnFreeze">Freeze frame</button><button class="ghost small grow" id="btnClear">Clear codes…</button></div>
  </div>
  <div class="card stack">

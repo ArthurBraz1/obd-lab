@@ -1,7 +1,7 @@
 // Simulated ELM327 + car for demo mode and tests (from the original OBD Coach), as a link {write, onText}.
 /* eslint-disable */
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-const EXTRA={'0902':'014\r0: 49 02 01 39 58 59\r1: 5A 44 45 4D 30 31 32\r2: 33 34 35 36 37 38 39','0904':'NO DATA','03':'43 00','07':'47 00','0A':'4A 00','0101':'41 01 00 07 65 00','04':'44'};
+const EXTRA={'0902':'014\r0: 49 02 01 39 58 59\r1: 5A 44 45 4D 30 31 32\r2: 33 34 35 36 37 38 39','0904':'NO DATA','090A':'NO DATA','ATDPN':'A6','03':'43 00','07':'47 00','0A':'4A 00','0101':'41 01 00 07 65 00','04':'44'};
 export function createSimLink({kmh1000:K0=[7,12.8,20.3,27.6,33.2],onMotion=()=>{},onGps=()=>{}}={}){
  const kmh1000=()=>typeof K0==='function'?K0():K0;
  // scripted loop: [duration s, speed from, speed to, gear (0 = neutral/clutch), pedal 0..1, road grade %]

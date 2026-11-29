@@ -163,14 +163,14 @@ let DRIVING = false, REPLAY = null, WEB = null, wake = null;
 async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch {} }
 function handleEvent(e) {
   if (e.type === 'status') status(e.text, e.level === 'bad' ? 'bad' : e.level === 'warn' ? 'warn' : 'ok');
-  else if (e.type === 'vehicle') { CURVID = e.vid; LS.set('vid', e.vid); PROF = profileOf(e.vid); toast(`${e.name} (${e.why})`); $('#carPill').textContent = e.name; }
+  else if (e.type === 'vehicle') { CURVID = e.vid; LS.set('vid', e.vid); PROF = profileOf(e.vid); toast(`${e.name} (${e.why})`); renderCarSel(); }
   else if (e.type === 'stopped' && DRIVING && !REPLAY) finishNativeDrive();
   if (['identity', 'learnIdentity', 'codes', 'cleared', 'freeze', 'listenCal'].includes(e.type) && !WEB?.demo) storeEvent(e);
 }
 // events the drive produced → per-car store (synced with the computer)
 async function storeEvent(e) {
   try {
-    if (e.type === 'identity') { LS.set('lastIdentity', e); }
+    if (e.type === 'identity') { LS.set('lastIdentity', { ...e, at: Date.now() }); renderVinfo(); }
     if (e.type === 'learnIdentity') { const v = await store.vehicle(e.vid); if (v) { v.identity = rememberIdentity(v.identity, e.identity); await store.saveVehicle(v); } }
     if (e.type === 'codes' && e.vid) { await store.addItem(e.vid, 'codes', { at: e.at, stored: e.stored, pending: e.pending, permanent: e.permanent, mil: e.mil, readiness: e.readiness }); renderCodes(); }
     if (e.type === 'cleared' && e.vid) { await store.addItem(e.vid, 'codes', { at: e.at, cleared: true, ok: e.ok, stored: [], pending: [] }); toast(e.ok ? 'Codes cleared.' : 'The car did not confirm the clear.'); }
@@ -372,6 +372,27 @@ function confirmClear() {
 }
 
 /* ================= HOME ================= */
+function renderCarSel() {
+  $('#carSel').innerHTML = CARS.length ? CARS.map(c => `<option value="${esc(c.id)}"${c.id === CURVID ? ' selected' : ''}>${esc(c.name)}</option>`).join('') : '<option>no car yet</option>';
+}
+$('#carSel').onchange = async e => {
+  const vid = e.target.value; if (!CARS.find(c => c.id === vid)) return;
+  CURVID = vid; LS.set('vid', vid); PROF = profileOf(vid); renderHome();
+  // while connected: tell the session (it also remembers this car's VIN/fingerprint for next time)
+  if (NATIVE && (await Obd.status()).running) Obd.request({ kind: 'vehicle', arg: vid }).catch(() => {});
+  else if (WEB && !WEB.demo) WEB.sess.request('vehicle', vid);
+  toast('Car: ' + CARS.find(c => c.id === vid).name);
+};
+function renderVinfo() {
+  const id = LS.get('lastIdentity', null); if (!id) return;
+  const L = id.link || {}, i = id.info || {};
+  $('#vinfo').innerHTML = [
+    ['VIN', id.vin || 'not reported by this car'], ['Make / year (from VIN)', [i.make, i.modelYear].filter(Boolean).join(' · ') || '–'], ['ECU name', id.ecuName || '–'],
+    ['Calibration IDs', (id.calIds || []).join(', ') || '–'], ['Protocol', id.protocol || '–'], ['Supported PIDs', (id.supported || []).length + ''],
+    ['Adapter link', [L.kind, L.mode].filter(Boolean).join(' · ') || '–'], ['Fast PIDs', (L.fast || []).join(' ') || '–'], ['Slow PIDs', (L.slow || []).join(' ') || '–'],
+    ['Read', new Date(id.at || Date.now()).toLocaleString()],
+  ].map(([k, v]) => `<div><b>${k}:</b> ${esc(v)}</div>`).join('');
+}
 async function renderTrips() {
   if (!CARS.length) { $('#trips').textContent = 'No cars yet.'; return; }
   const rows = [];
@@ -381,7 +402,7 @@ async function renderTrips() {
 }
 function renderHome() {
   const car = CARS.find(c => c.id === CURVID);
-  $('#carPill').textContent = car ? car.name : CARS.length ? 'car chosen automatically' : 'no car yet';
+  renderCarSel(); renderVinfo();
   $('#sheetCar').textContent = car ? car.name : 'demo';
   renderSheet($('#sheet')); renderTrips(); renderCodes(); lsInfo();
   const x = car && experimentFor(car); $('#liveNote').hidden = !x; if (x) $('#liveNote').textContent = `A/B experiment running: the next drive uses variant ${x.variant} (gentle upshift floor ${x.floor.light} rpm).`;

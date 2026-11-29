@@ -59,6 +59,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
   };
 
   // ---- identity / supported PIDs ----
+  let linkInfo = null;
   let SUP = new Set(), MULTI = 0, SUFFIX = '', FAST = [], SLOW = [], LOGGED = [], protocol = '', identity = null;
   const ratioSamples = [];
 
@@ -123,9 +124,10 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
     protocol = (yield* tryCmd('ATDPN', 1500)).replace(/[^0-9A-F]/gi, '');
     const vin = decodeVIN(yield* tryCmd('0902', 4000));
     const calIds = decodeAsciiInfo(yield* tryCmd('0904', 4000), 0x04);
+    const ecuName = decodeAsciiInfo(yield* tryCmd('090A', 3000), 0x0A).join(' ').trim() || null;
     const fp = fingerprint({ protocol, supported: [...SUP], calIds });
     identity = { vin: vin || null, fingerprint: fp, calIds, protocol, info: vin ? vinInfo(vin) : null };
-    emit({ type: 'identity', ...identity, supported: [...SUP] });
+    emit({ type: 'identity', ...identity, ecuName, supported: [...SUP], link: linkInfo });
     const m = matchVehicle(vehicles, identity);
     if (m) useVehicle(m, vin ? 'VIN' : 'fingerprint');
     else if (vehicles.length > 1) status(`new car? (${vin || 'no VIN'}) · choosing by gear ratios once moving`, 'warn');
@@ -184,7 +186,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
 
   api.drive = function* drive(linkKind = '') {
     status('initialising…', 'warn');
-    const info = yield* initElm();
+    const info = yield* initElm(); linkInfo = { kind: linkKind, mode: info.mode, multi: MULTI, suffix: SUFFIX, fast: FAST, slow: SLOW };
     status(`${linkKind} · ${info.mode}`, 'ok');
     yield* readIdentity();
     yield* readCodes();

@@ -8,6 +8,7 @@ import '@fontsource/barlow-condensed/700.css';
 import * as A from '../core/analysis.js';
 import { store, loadGarage, saveVehicleSoon, importVehicleFile, saveLog, saveLogSettings, logSettings, guessCar, logStart, connectDrive, syncNow, isConnected, isSyncing } from './store-glue.js';
 import { mountExtras, renderExtras, EXTRA_TABS } from './extras.js';
+import { captureGraphs, buildPdf } from './graphpack.js';
 const {uid,safeKey,BUILTIN,CTX,CAT,GROUPS,RULES,classify,BASE_NOTES,GENERIC,clone,vlist,vehOf,pickVehicle,tyreD,gearSpeeds,fuelProps,ethLabel,parseText,normUnit,csvRows,makeSession,ethFromEcu,ethText,ecuEthSlider,rebuild,resample,buildGrid,addDerived,derive,computeMasks,fuel,gears,stat,refFor,judge,lab,unitOf,inRange,crossings,runChecks,geo,fuelArr,segments,stopList,compareRoute,SC,colorAt,pctl,gearTable,coachMin,shiftSheet,gearEconomy,detectShifts,habits,hillStats,hillParams,coachProfile}=A;
 
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -316,7 +317,25 @@ function renderAsk(){$('#notes').value=vehOf(cur).notes||'';const c=$('#chat');
  c.innerHTML=cur.chat.length?cur.chat.map(m=>m.role==='user'?`<div class="msg u">${esc(m.content)}</div>`:`<div class="msg a">${md(m.content)}</div>`).join(''):'<p class="empty">No questions yet. Try one of the suggestions below.</p>';c.scrollTop=c.scrollHeight;
  $('#quick').innerHTML=QUICK.map(q=>`<button class="chip" type="button">${esc(q)}</button>`).join('')}
 let AC=null;
-async function ask(q){if(!SAMPLE&&q.trim()){const S=cur;const prompt=preamble(S)+'\n\nQUESTION: '+q.trim();try{await navigator.clipboard.writeText(prompt);toast('Question + data pack copied. Paste it in the Claude tab.')}catch{save(safeKey(S.name)+'_ask-claude.txt',prompt)}window.open('https://claude.ai/new','_blank','noopener');return}if(!SAMPLE||!q.trim()||AC)return;const S=cur,V=vehOf(S);if(V.notes!==$('#notes').value){V.notes=$('#notes').value;persistVeh(V);S.profile.notes=V.notes}S.chat.push({role:'user',content:q.trim()});renderAsk();
+// every graph this log supports, rendered off-screen into one PDF with the question and the data pack
+async function graphPdf(q,btn){const S=cur,keep={CHSEL,SEL:SEL.slice(),XYSEL,street:$('#mpStreet')?.checked};
+ const steps=[{tab:'overview',title:'Overview · sensor traces',run:renderOverview}];
+ for(const p of CHP)if(p.keys.filter(a=>a.some(k=>S.signals[k])).length>=2)steps.push({tab:'charts',title:'Charts · '+p.name,run:()=>{CHSEL=p.id;SEL=[];renderCharts()}});
+ for(const p of XYP)if(pickK(S,p.x)!=null&&pickK(S,p.y)!=null)steps.push({tab:'xy',title:'XY · '+p.name,run:()=>{renderXY();applyXY(p.id)}});
+ steps.push({tab:'stats',title:'Statistics',run:renderStats},{tab:'fuel',title:'Fuel',run:renderFuel},{tab:'map',title:'Map',run:()=>{if($('#mpStreet'))$('#mpStreet').checked=false;renderMap()}},{tab:'coach',title:'Coach',run:renderCoach},{tab:'health',title:'Health trends',run:()=>renderExtras('health')},{tab:'learn',title:'Learning · efficiency map',run:()=>renderExtras('learn')});
+ const images=await captureGraphs(steps,{onProgress:(i,n,t)=>{if(btn)btn.textContent=`Drawing graphs ${i}/${n}…`}});
+ CHSEL=keep.CHSEL;SEL=keep.SEL;XYSEL=keep.XYSEL;if($('#mpStreet'))$('#mpStreet').checked=keep.street;renderCurrentTab();
+ const pack=preamble(S);const blob=buildPdf({title:`OBD Lab · ${S.name} · ${vehOf(S).name}`,question:q,pack,images});
+ const name=safeKey(S.name)+'_graphs-for-claude.pdf',a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000);
+ return{name,count:images.length,titles:images.map(i=>i.title)}}
+async function ask(q){if(!SAMPLE&&q.trim()){const S=cur,withG=$('#askGraphs')?.checked!==false,tab=window.open('about:blank','_blank');const b=$('#askBtn');b.disabled=true;
+  try{let note='';if(withG){const r=await graphPdf(q.trim(),b);note=`\n\nATTACHED: ${r.name}, a PDF with ${r.count} graphs of this log (${r.titles.join('; ')}). Look at every graph before answering and refer to them by name.`}
+   const prompt=preamble(S)+note+'\n\nQUESTION: '+q.trim();
+   try{await navigator.clipboard.writeText(prompt)}catch{save(safeKey(S.name)+'_ask-claude.txt',prompt)}
+   if(tab)tab.location='https://claude.ai/new';else window.open('https://claude.ai/new','_blank');
+   toast(withG?'In the Claude tab: drag in the PDF that just downloaded, paste (Ctrl+V) and send.':'Question + data pack copied: paste it in the Claude tab and send.')}
+  catch(e){if(tab)tab.close();toast('Could not prepare the graphs: '+(e?.message||e))}
+  b.disabled=false;b.textContent='Send';return}if(!SAMPLE||!q.trim()||AC)return;const S=cur,V=vehOf(S);if(V.notes!==$('#notes').value){V.notes=$('#notes').value;persistVeh(V);S.profile.notes=V.notes}S.chat.push({role:'user',content:q.trim()});renderAsk();
  const c=$('#chat'),b=document.createElement('div');b.className='msg a';b.textContent='Thinking…';c.appendChild(b);c.scrollTop=c.scrollHeight;
  const msgs=S.chat.map((m,i)=>i===0?{role:'user',content:preamble(S)+'\n\nQUESTION: '+m.content}:m);AC=new AbortController();$('#stopBtn').hidden=false;$('#askBtn').disabled=true;
  try{const r=await SAMPLE(msgs,{onText:({text})=>{b.innerHTML=md(text);c.scrollTop=c.scrollHeight},signal:AC.signal,tools:tools(S),cache:false,modelTier:S.chat.length===1?'complex':'default'});S.chat.push({role:'assistant',content:r.text+(r.truncated?'\n\n(answer cut short)':'')})}
@@ -332,6 +351,10 @@ $('#copyPack').onclick=async()=>{try{await navigator.clipboard.writeText(preambl
 
 /* ---------- logs in Google Drive (per car) ---------- */
 const r4=x=>isFinite(x)?+(+x).toPrecision(4):null;
+// after a sync: say exactly what Google Drive holds for each car, so "nothing happened" is never ambiguous
+async function syncReport(st){const el=$('#syncReport');if(!el)return;const parts=[];
+ for(const vid of Object.keys(GAR)){if(vid==='demo')continue;const L=await store.logs(vid),nw=L.length?Math.max(...L.map(m=>m.start||logStart(m.name,m.addedAt,0))):0;parts.push(`<b>${esc(GAR[vid].name)}</b>: ${L.length} drive${L.length===1?'':'s'}${nw?`, newest ${new Date(nw).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}`:''}`)}
+ el.innerHTML=`Google Drive, ${new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}: ${parts.join(' · ')||'no cars yet'}. ${st.up} sent, ${st.down} new. <span class="note">A drive recorded on the phone reaches Drive when it ends (app version 0.1.23 or newer) or when you open the phone app.</span> <button class="btn" type="button" onclick="this.parentElement.hidden=true">OK</button>`;el.hidden=false}
 async function saveCloud(){const b=$('#saveCloud'),db=$('#driveBtn');b.disabled=true;b.textContent='Syncing…';db.disabled=true;db.textContent='Syncing…';
  try{const st=await syncNow();await refreshGarage();$('#driveBtn').textContent='Sync';
   // open the drives that arrived from the phone (or another computer) and aren't open yet: newest first
@@ -339,7 +362,8 @@ async function saveCloud(){const b=$('#saveCloud'),db=$('#driveBtn');b.disabled=
   fresh.sort((a,b)=>b[2]-a[2]);let n=0,last=null;db.textContent='Opening new drives…';
   for(const [vid,name] of fresh.slice(0,6)){try{last=await openStoredLog(vid,name,true);n++}catch(e){console.warn(e)}}
   if(n){SESS=SESS.filter(x=>!x.synthetic);cur=SESS.reduce((a,x)=>!a||x.created>a.created?x:a,null)||last;syncSess();SEL=[];RANGE=null;renderAll();location.hash='overview';toast(`Synced · opened ${n} new drive${n>1?'s':''}: ${cur.name} is on screen.${fresh.length>6?` ${fresh.length-6} older ones are in Logs.`:''}`)}
-  else toast(`Google Drive synced · ${st.up} sent, ${st.down} received · nothing new to open`)}
+  else toast(`Synced with Google Drive · ${st.up} sent, ${st.down} received · no new drives`);
+  await syncReport(st)}
  catch(e){toast('Drive sync failed: '+(e?.message||e))}
  b.disabled=false;b.textContent='Sync with Google Drive';db.disabled=false;db.textContent='Sync';listCloud()}
 async function listCloud(){const el=$('#cloudList');const vids=Object.keys(GAR).filter(v=>v!=='demo');if(!vids.length){el.innerHTML='<p class="note">Add your cars in Vehicles first.</p>';return}
@@ -350,7 +374,8 @@ async function listCloud(){const el=$('#cloudList');const vids=Object.keys(GAR).
 async function openStoredLog(vid,name,quiet){const txt=await store.logText(vid,name);if(txt==null)throw new Error('not available offline');const P=parseText(txt);const st=(await logSettings(vid))[name]||{};
  const S=makeSession(name.replace(/\.(csv|txt|tsv)$/i,''),P.format,P.sigs,{vid,eth:st.eth,map:st.map});S.storeName=name;S.chat=st.chat||[];{const m=(await store.logs(vid)).find(m=>m.name===name);S.created=m?.start||logStart(name,m?.addedAt,S.duration)}
  SESS=SESS.filter(s=>!s.synthetic&&!(s.vid===vid&&s.storeName===name));SESS.push(S);cur=S;syncSess();if(!quiet){SEL=[];RANGE=null;renderAll()}return S}
-$('#saveCloud').onclick=()=>saveCloud();$('#refreshCloud').onclick=listCloud;
+$('#saveCloud').onclick=()=>saveCloud();
+$('#graphsPdf').onclick=async()=>{const b=$('#graphsPdf');b.disabled=true;try{const r=await graphPdf($('#askIn').value.trim(),b);toast(`Saved ${r.name}: ${r.count} graphs.`)}catch(e){toast('Could not prepare the graphs: '+(e?.message||e))}b.disabled=false;b.textContent='Download every graph (PDF)'};$('#refreshCloud').onclick=listCloud;
 $('#cloudList').onclick=async e=>{const b=e.target.closest('button[data-c]');if(!b)return;const vid=b.dataset.v,name=b.dataset.n;
  if(b.dataset.c==='open'){b.disabled=true;b.textContent='Opening…';try{await openStoredLog(vid,name);location.hash='overview'}catch(err){toast('Could not open: '+(err?.message||err))}b.disabled=false;b.textContent='Open'}
  if(b.dataset.c==='dl'){const t=await store.logText(vid,name);if(t!=null)save(name,t)}};

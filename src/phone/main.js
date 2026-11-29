@@ -565,8 +565,17 @@ let UPD = null;
 async function checkUpdate(force) {
   if (!NATIVE || DRIVING) return;
   const last = LS.get('updCheckAt', 0); if (!force && Date.now() - last < 3 * 3600e3) { if (UPD) showUpd(); return; }
-  try { const r = await Updater.check(); LS.set('updCheckAt', Date.now()); UPD = r.available ? r : null; if (UPD && LS.get('updSkip', 0) !== UPD.latest) showUpd(); else $('#updBox').hidden = true; } catch (e) { console.warn(e); }
+  try { const r = await Updater.check(); LS.set('updCheckAt', Date.now()); LS.set('appBuild', r.installed); $('#appVer').textContent = `build ${r.installed}${r.available ? ` · build ${r.latest} available` : ' · up to date'}`; UPD = r.available ? r : null; if (UPD && (force || LS.get('updSkip', 0) !== UPD.latest)) showUpd(); else $('#updBox').hidden = true; return r; } catch (e) { console.warn(e); if (force) throw e; }
 }
+// Settings → Check for updates: always asks GitHub now, then shows the update card on the Drive tab
+$('#btnCheckUpd').onclick = async () => {
+  if (!NATIVE) { toast('Updates are for the Android app; this page always loads the newest version.'); return; }
+  const b = $('#btnCheckUpd'); b.disabled = true; b.textContent = 'Checking…';
+  try { const r = await checkUpdate(true); if (r?.available) { section('s-drive'); toast(`Build ${r.latest} is available: tap Update now.`); } else toast(`You have the newest version (build ${r?.installed}).`); }
+  catch (e) { toast('Could not check: ' + (e.message || e)); }
+  b.disabled = false; b.textContent = 'Check for updates';
+};
+if (!NATIVE) $('#rowUpd').hidden = true; else $('#appVer').textContent = LS.get('appBuild', null) ? 'build ' + LS.get('appBuild') : '–';
 function showUpd() { $('#updVer').textContent = `build ${UPD.installed} → ${UPD.latest}`; $('#updNotes').textContent = (UPD.notes || '') + (UPD.size ? ` · ${(UPD.size / 1048576).toFixed(1)} MB` : ''); $('#updBox').hidden = false; }
 $('#btnUpdLater').onclick = () => { if (UPD) LS.set('updSkip', UPD.latest); $('#updBox').hidden = true; };
 $('#btnUpdate').onclick = async () => {

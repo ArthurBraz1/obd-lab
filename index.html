@@ -121,6 +121,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     <input id="file" type="file" accept=".csv,.txt,.tsv,text/csv" multiple hidden>
   </div>
 </header>
+<div id="syncReport" hidden role="status" style="padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);font-size:14px"></div>
 
 <section class="band"><div class="wrap hero">
   <div class="slab">
@@ -286,7 +287,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     <div class="chat" id="chat"></div>
     <div class="qs" style="margin:12px 0" id="quick"></div>
     <form id="askForm" class="row"><textarea id="askIn" placeholder="Ask about the readings, e.g. “Why is the long-term trim negative at idle?”" style="flex:1 1 320px"></textarea>
-      <div class="row" style="flex-direction:column;align-items:stretch"><button class="btn pri" id="askBtn" type="submit">Send</button><button class="btn" type="button" id="stopBtn" hidden>Stop</button><button class="btn" type="button" id="newChat">New chat</button></div></form>
+      <div class="row" style="flex-direction:column;align-items:stretch"><button class="btn pri" id="askBtn" type="submit">Send</button><label class="f" style="flex-direction:row;display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink)"><input type="checkbox" id="askGraphs" checked style="min-height:auto;width:18px;height:18px">Attach every graph (PDF)</label><button class="btn" type="button" id="stopBtn" hidden>Stop</button><button class="btn" type="button" id="newChat">New chat</button></div></form>
   </div>
   <div class="card p">
     <h3>Context sent with every question</h3>
@@ -296,7 +297,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       <label class="f" style="flex-direction:row;display:flex;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="teach" checked style="min-height:auto;width:20px;height:20px">Explain the concepts</label>
     </div>
     <p class="note">Your chat is saved with the log when you use “Save to cloud” (Logs). Notes belong to the vehicle and are kept for its next logs, and saved logs can be read by Claude from your regular chat too.</p>
-    <div class="row"><button class="btn" id="copyPack">Copy data pack</button></div>
+    <div class="row"><button class="btn" id="copyPack">Copy data pack</button><button class="btn" id="graphsPdf" type="button">Download every graph (PDF)</button></div>
   </div>
 </div></section>
 

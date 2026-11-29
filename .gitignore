@@ -15,3 +15,4 @@ android/capacitor-cordova-android-plugins/build/
 
 # owner's real logs and vehicle profiles: never committed
 tests/private/
+android/app/src/main/assets/obdcore.js

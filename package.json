@@ -7,9 +7,10 @@
   "scripts": {
     "dev": "vite",
     "build:web": "vite build --base=/obd-lab/",
-    "build:app": "vite build --base=./ && cap sync android",
+    "build:app": "npm run build:engine && vite build --base=./ && cap sync android",
     "preview": "vite preview --base=/obd-lab/",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:engine": "esbuild src/native/engine.js --bundle --format=iife --target=es2020 --outfile=android/app/src/main/assets/obdcore.js"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
@@ -17,6 +18,7 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.3",
+    "esbuild": "^0.28.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
   }

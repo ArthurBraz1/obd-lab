@@ -7,6 +7,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(DriveAuthPlugin.class);
+        registerPlugin(ObdPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

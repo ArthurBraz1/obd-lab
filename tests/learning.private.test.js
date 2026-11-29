@@ -17,7 +17,7 @@ const has = fs.existsSync(DIR + 'vehicles.json');
   it('self-tune', () => { const r = Lr.selfTune(S, { floor: { light: 1500, med: 1800, heavy: 2300 } }); console.log(JSON.stringify(r.changes), JSON.stringify(r.profile.floor)); expect(r.profile.floor.light).toBeGreaterThanOrEqual(1200); });
   it('efficiency map', () => { const m = Lr.efficiencyMap(S); console.log('cells', m.cells.length, 'sweet', JSON.stringify(m.sweet)); expect(m.cells.length).toBeGreaterThan(3); });
   it('features learners', () => {
-    const stops = F.learnStops(S); console.log('stops', Object.keys(stops).length, 'coast', F.learnCoastDecel(S).toFixed(2), 'eco', JSON.stringify(F.learnEcoBand('onix18')), 'idle', JSON.stringify(F.learnIdleBaseline(S)));
+    const stops = F.learnStops(S); console.log('stops', Object.keys(stops).length, 'coast', F.learnCoastDecel(S).toFixed(2), 'eco', JSON.stringify(F.learnEcoBand(S[0].vid)), 'idle', JSON.stringify(F.learnIdleBaseline(S)));
     const runs = F.bestRuns(S); console.log('routes', Object.keys(runs).length);
     const tc = F.tyreCheck(S); console.log('tyre', tc.rows.map(r => r.ratio.toFixed(3)).join(' '));
     expect(Object.keys(stops).length).toBeGreaterThan(0);

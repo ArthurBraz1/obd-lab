@@ -9,6 +9,7 @@ import * as A from '../core/analysis.js';
 import { store, loadGarage, saveVehicleSoon, importVehicleFile, saveLog, saveLogSettings, logSettings, guessCar, logStart, connectDrive, syncNow, isConnected, isSyncing } from './store-glue.js';
 import { mountExtras, renderExtras, EXTRA_TABS } from './extras.js';
 import { captureGraphs, buildPdf } from './graphpack.js';
+import { initI18n, LANG } from '../i18n/i18n.js';
 const {uid,safeKey,BUILTIN,CTX,CAT,GROUPS,RULES,classify,BASE_NOTES,GENERIC,clone,vlist,vehOf,pickVehicle,tyreD,gearSpeeds,fuelProps,ethLabel,parseText,normUnit,csvRows,makeSession,ethFromEcu,ethText,ecuEthSlider,rebuild,resample,buildGrid,addDerived,derive,computeMasks,fuel,gears,stat,refFor,judge,lab,unitOf,inRange,crossings,runChecks,geo,fuelArr,segments,stopList,compareRoute,SC,colorAt,pctl,gearTable,coachMin,shiftSheet,gearEconomy,detectShifts,habits,hillStats,hillParams,coachProfile}=A;
 
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -509,6 +510,9 @@ $('#vFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f
 $('#vExport').onclick=()=>{const v=GAR[EDV||cur?.vid];if(!v||v.id==='demo')return;save(safeKey(v.name)+'.obdlab-car.json',JSON.stringify(v,null,1))};
 $('#driveBtn').onclick=()=>saveCloud();
 store.on(e=>{if(isSyncing()&&e.type==='doc'&&e.kind==='vehicle')refreshGarage().then(()=>{if(cur)renderCurrentTab()})});
+initI18n($('#driveBtn').parentElement);
+// Claude answers in the page's language by default
+const syncAskLang=()=>{const l=$('#lang');if(l)l.value=LANG==='pt'?'Portuguese (Brazil)':'English'};syncAskLang();document.addEventListener('langchange',syncAskLang);
 mountExtras({$, $$, toast, save, esc, fmt, A, store, getGAR:()=>GAR, getSESS:()=>SESS, getCur:()=>cur, openStoredLog, syncNow});
 
 /* ---------- theme changes & start ---------- */

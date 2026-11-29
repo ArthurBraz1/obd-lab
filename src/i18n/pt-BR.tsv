@@ -1,0 +1,680 @@
+* computed by the app. Up to {n} at once.	* calculado pelo app. Até {n} de uma vez.
+. Most likely:	. Mais provável:
+A diagonal trend (downstream follows upstream): the catalyst is losing efficiency.	Tendência diagonal (a sonda pós-catalisador segue a pré): o catalisador está perdendo eficiência.
+A plateau below ~{n} °C: thermostat stuck or opening early.	Um patamar abaixo de ~{n} °C: válvula termostática travada ou abrindo cedo.
+A smeared, fat line in one gear: clutch slip.	Uma linha borrada e grossa em uma marcha: embreagem patinando.
+A tight idle cluster around {n}–{n} rpm and {n}–{n} kPa with the throttle closed.	Marcha lenta concentrada em {n}–{n} rpm e {n}–{n} kPa com a borboleta fechada.
+A wide, wandering idle cluster: unstable idle (dirty throttle body, misfire).	Marcha lenta espalhada e instável (corpo de borboleta sujo, falha de ignição).
+A/B experiments	Experimentos A/B
+A: gentle floor	A: mínimo suave
+About {n}–{n} V: higher during deceleration (negative acceleration colours), lower while cruising.	Cerca de {n}–{n} V: mais alta nas desacelerações (cores de aceleração negativa), mais baixa em velocidade constante.
+Above ~{n} V: regulator fault, a risk for the battery.	Acima de ~{n} V: defeito no regulador, risco para a bateria.
+Above ~{n} V: regulator fault.	Acima de ~{n} V: defeito no regulador.
+Absolute load	Carga absoluta
+Absolute load (%)	Carga absoluta (%)
+Acceleration & enrichment	Aceleração e enriquecimento
+Acceleration (m/s²)	Aceleração (m/s²)
+Acceleration *	Aceleração *
+Accelerator pedal	Pedal do acelerador
+Accelerator pedal (%)	Pedal do acelerador (%)
+Active log	Registro ativo
+Actual air-fuel ratio relative to stoichiometric, from a wideband sensor: <{n} rich, >{n} lean.	Relação ar-combustível real em relação à estequiométrica, da sonda banda larga: <{n} rica, >{n} pobre.
+Add	Adicionar
+Add a car by hand (Vehicles tab)	Adicionar um carro manualmente (aba Veículos)
+Add goal	Adicionar meta
+Air	Ar
+Air & load	Ar e carga
+Air drawn compared with the maximum possible at that rpm.	Ar admitido em relação ao máximo possível naquela rotação.
+Air mass (estimated)	Massa de ar (estimada)
+Air mass ÷ stoichiometric AFR of your fuel blend ÷ density.	Massa de ar ÷ AFR estequiométrica da sua mistura de combustível ÷ densidade.
+Air temperature entering the engine (NTC thermistor).	Temperatura do ar que entra no motor (termistor NTC).
+Air-fuel ratio the ECU targets, relative to stoichiometric.	Relação ar-combustível que a ECU busca, em relação à estequiométrica.
+Airflow consistency	Coerência do fluxo de ar
+Alerts · warnings	Alertas · avisos
+All fill-ups	Todos os abastecimentos
+All logs in Google Drive	Todos os registros no Google Drive
+All the key PIDs were recorded	Todos os PIDs principais foram registrados
+Also save to cloud, so Claude can read them from your chat	Salvar também na nuvem, para o Claude ler pelo seu chat
+Alternator charging normally ({n}–{n} V).	Alternador carregando normalmente ({n}–{n} V).
+Altitude	Altitude
+Altitude (GPS)	Altitude (GPS)
+Altitude and load along the route	Altitude e carga ao longo do trajeto
+Ambient air temp	Temp. do ar ambiente
+Ambient air temp (°C)	Temp. do ar ambiente (°C)
+Analyse all logs of {*}	Analisar todos os registros do {*}
+Analyse all of this car's logs in Drive	Analisar todos os registros deste carro no Drive
+Analyse this log: why could fuel consumption be high?	Analise este registro: por que o consumo pode estar alto?
+Answer language	Idioma da resposta
+Ask Claude	Perguntar ao Claude
+Ask Claude about this log	Pergunte ao Claude sobre este registro
+Ask about the readings, e.g. “Why is the long-term trim negative at idle?”	Pergunte sobre as leituras, ex.: “Por que a correção de longo prazo é negativa na marcha lenta?”
+At full throttle MAP reaches {n} % of barometric	Com acelerador pleno o MAP chega a {n} % da pressão barométrica
+Atmospheric pressure, about {n} kPa near sea level (Teresina ≈ {n} m).	Pressão atmosférica, cerca de {n} kPa perto do nível do mar (Teresina ≈ {n} m).
+Attach every graph (PDF)	Anexar todos os gráficos (PDF)
+Auto-select when the file name contains (comma-separated words)	Selecionar automaticamente quando o nome do arquivo contém (palavras separadas por vírgula)
+Automatic checks	Verificações automáticas
+Avg load	Carga média
+Avg rpm	Rotação média
+Avg speed	Velocidade média
+B: gentle floor	B: mínimo suave
+Barometric pressure	Pressão barométrica
+Barometric pressure (from vehicle)	Pressão barométrica (do veículo)
+Barometric pressure (kPa)	Pressão barométrica (kPa)
+Battery at start V	Bateria na partida (V)
+Bearing	Rumo
+Best gear for each speed, learned from your logs	Melhor marcha para cada velocidade, aprendida dos seus registros
+Binned map (mean of colour)	Mapa por faixas (média da cor)
+Built-in sample · {n} min · {n} signals ·	Exemplo embutido · {n} min · {n} sinais ·
+Burned while stopped	Queimado parado
+CSV for Google My Maps	CSV para o Google My Maps
+Calculated load	Carga calculada
+Calculated load (%)	Carga calculada (%)
+Calibrate estimate with current log	Calibrar a estimativa com o registro atual
+Car	Carro
+Catalyst check	Verificação do catalisador
+Catalyst storing oxygen: downstream O2 steady at {n} V	Catalisador armazenando oxigênio: sonda pós estável em {n} V
+Catalyst temp	Temp. do catalisador
+Catalyst temp (°C)	Temp. do catalisador (°C)
+Caution:	Atenção:
+Cells using far more fuel than their neighbours.	Células que gastam muito mais combustível que as vizinhas.
+Cells with fewer than {n} samples are left blank.	Células com menos de {n} amostras ficam em branco.
+Change	Alterar
+Changelog	Histórico de mudanças
+Charging voltage {n} V	Tensão de carga {n} V
+Charts	Gráficos
+Cheat sheet	Cola de trocas
+City {n} km/L (G) · {n} km/L (E)	Cidade {n} km/L (G) · {n} km/L (E)
+Clear	Limpar
+Click a row to see its distribution.	Clique numa linha para ver a distribuição.
+Climbing {n}–{n} % at rpm	Subindo {n}–{n} % na rotação
+Close	Fechar
+Closed loop	Malha fechada
+Coach	Treinador
+Coast-down in gear (for “stop ahead”):	Desaceleração engatado (para “parada à frente”):
+Coasting	Embalo
+Colour / value	Cor / valor
+Colour by	Colorir por
+Column in file	Coluna no arquivo
+Commanded lambda	Lambda comandado
+Commanded lambda (lambda)	Lambda comandado (lambda)
+Commanded throttle	Borboleta comandada
+Compare cars	Comparar carros
+Compare idle vs cruise behaviour	Comparar marcha lenta e velocidade constante
+Compare with	Comparar com
+Compare with (same route)	Comparar com (mesmo trajeto)
+Condition	Condição
+Confidence low until calibrated with a fill-up. Set an Inmetro reference in Vehicles.	Confiança baixa até calibrar com um abastecimento. Defina uma referência Inmetro em Veículos.
+Connect Google Drive	Conectar Google Drive
+Connect Google Drive (cars set up on another device come from there)	Conectar Google Drive (carros configurados em outro aparelho vêm de lá)
+Constant heavy charging loads the engine a little.	Carga pesada constante do alternador força um pouco o motor.
+Constant within each gear, used to detect the gear.	Constante em cada marcha, usada para detectar a marcha.
+Consumption	Consumo
+Context sent with every question	Contexto enviado com cada pergunta
+Coolant flattening below ~{n} °C: thermostat stuck or opening early.	Temperatura estabilizando abaixo de ~{n} °C: válvula termostática travada ou abrindo cedo.
+Coolant temp	Temp. do arrefecimento
+Coolant temp (°C)	Temp. do arrefecimento (°C)
+Copy coach profile	Copiar perfil do treinador
+Copy data pack	Copiar pacote de dados
+Copy report	Copiar relatório
+Correction the ECU has learned and stored: a persistent mixture error.	Correção que a ECU aprendeu e guardou: um erro de mistura persistente.
+Costliest stops	Paradas mais caras
+Cylinders	Cilindros
+Date	Data
+Decel / fuel cut	Desaceleração / corte de combustível
+Deceleration	Desaceleração
+Deceleration fuel cut	Corte de combustível na desaceleração
+Default	Padrão
+Delete	Excluir
+Diagnostic views	Visões de diagnóstico
+Diagnostics	Diagnóstico
+Dips mostly when intake air is hot: heat soak (see XY “Intake heat soak”).	Quedas principalmente com ar de admissão quente: aquecimento da admissão (veja XY “Admissão aquecida”).
+Displacement (cm³)	Cilindrada (cm³)
+Distance	Distância
+Download	Baixar
+Download coach-profile.json	Baixar coach-profile.json
+Download every graph (PDF)	Baixar todos os gráficos (PDF)
+Downstream O2 copying the upstream one: catalyst wearing out.	Sonda pós copiando a pré: catalisador se desgastando.
+Drive	Dirigir
+Drives	Viagens
+Driving coach	Treinador de direção
+Drop the CSV to analyse it	Solte o CSV para analisar
+Duplicate	Duplicar
+Duration	Duração
+EVAP purge	Purga do canister (EVAP)
+Eco cruising speed:	Velocidade econômica:
+Eco score	Nota eco
+Eco score, this drive	Nota eco desta viagem
+Economy	Economia
+Economy sweet spot	Ponto mais econômico
+Electrical	Elétrica
+Engine	Motor
+Engine RPM	Rotação do motor
+Engine RPM (rpm)	Rotação do motor (rpm)
+Engine cold	Motor frio
+Engine efficiency map	Mapa de eficiência do motor
+Engine idled {n} % of the running time	O motor ficou em marcha lenta {n} % do tempo ligado
+Engine running	Motor ligado
+Engine runs cold: median {n} °C in the second half of the drive	Motor trabalhando frio: mediana de {n} °C na segunda metade da viagem
+Engine temperature from the ECT sensor, an NTC thermistor.	Temperatura do motor pelo sensor ECT, um termistor NTC.
+English	Inglês
+Estimated economy, this log	Consumo estimado, este registro
+Estimated {n} km/L (no reference set)	Estimado {n} km/L (sem referência definida)
+Estimated {n} km/L is {n} % of the Inmetro reference	Estimado {n} km/L é {n} % da referência Inmetro
+Ethanol content	Teor de etanol
+Ethanol content (%)	Teor de etanol (%)
+Ethanol content learned or measured by the ECU.	Teor de etanol aprendido ou medido pela ECU.
+Expected km/h per {n} rpm	km/h esperados a cada {n} rpm
+Explain each sensor in this log and how it works	Explique cada sensor deste registro e como ele funciona
+Explain my fuel trims and O2 sensor behaviour	Explique minhas correções de combustível e o comportamento da sonda lambda
+Explain the concepts	Explicar os conceitos
+Export report (.md)	Exportar relatório (.md)
+Export resampled CSV	Exportar CSV reamostrado
+Export this car	Exportar este carro
+File name contains	Nome do arquivo contém
+Fill-ups	Abastecimentos
+Filter	Filtro
+Filter signals	Filtrar sinais
+Filter signals…	Filtrar sinais…
+Final drive ratio	Relação do diferencial
+Finish with {n} min warm idle, A/C off, then {n} min with A/C on.	Termine com {n} min em marcha lenta aquecido, ar desligado, depois {n} min com o ar ligado.
+Focus on	Foco em
+Fuel	Combustível
+Fuel & economy	Combustível e consumo
+Fuel analysis	Análise de combustível
+Fuel cost (at your price)	Custo do combustível (no seu preço)
+Fuel cut	Corte de combustível
+Fuel cut on deceleration	Corte de combustível na desaceleração
+Fuel cut-off on deceleration working ({n} % of decel time)	Corte de combustível na desaceleração funcionando ({n} % do tempo desacelerando)
+Fuel flow (L/h) across the engine’s operating range.	Fluxo de combustível (L/h) em toda a faixa de operação do motor.
+Fuel flow reported by the ECU.	Fluxo de combustível informado pela ECU.
+Fuel in the tank during this log:	Combustível no tanque neste registro:
+Fuel level	Nível de combustível
+Fuel level (%)	Nível de combustível (%)
+Fuel needed is proportional to air: fuel = MAF ÷ AFR.	O combustível necessário é proporcional ao ar: combustível = MAF ÷ AFR.
+Fuel per {n} m stretch	Combustível a cada trecho de {n} m
+Fuel price (R$/L)	Preço do combustível (R$/L)
+Fuel rate (ECU)	Consumo instantâneo (ECU)
+Fuel rate (ECU) (L/h)	Consumo instantâneo (ECU) (L/h)
+Fuel rate (Torque estimate)	Consumo instantâneo (estimativa do Torque)
+Fuel rate (estimated)	Consumo instantâneo (estimado)
+Fuel rate (estimated) (L/h)	Consumo instantâneo (estimado) (L/h)
+Fuel rate (estimated) *	Consumo instantâneo (estimado) *
+Fuel rate high while idling (grey zones): cold engine, A/C load or a leak.	Consumo alto em marcha lenta (zonas cinza): motor frio, carga do ar-condicionado ou vazamento.
+Fuel rate highest when accelerating, low while cruising, near zero on deceleration.	Consumo maior ao acelerar, baixo em velocidade constante, quase zero na desaceleração.
+Fuel rising smoothly with rpm and load; idle around {n}–{n} L/h.	Combustível subindo suavemente com rotação e carga; marcha lenta por volta de {n}–{n} L/h.
+Fuel system status	Estado do sistema de combustível
+Fuel use	Uso de combustível
+Fuel use map	Mapa de uso de combustível
+Fuel used	Combustível usado
+Fuel used (cumulative) (L)	Combustível usado (acumulado) (L)
+Fuel used (cumulative) *	Combustível usado (acumulado) *
+GPS altitude	Altitude GPS
+GPS altitude (m)	Altitude GPS (m)
+GPS precision (HDOP)	Precisão do GPS (HDOP)
+GPS speed	Velocidade GPS
+GPS speed (km/h)	Velocidade GPS (km/h)
+Garage	Garagem
+Gasolina C (E3{n} pump gasoline)	Gasolina C (gasolina de bomba E3{n})
+Gasolina C (E3{n} pump gasoline) · the ECU reports {n} % ethanol	Gasolina C (gasolina de bomba E3{n}) · a ECU informa {n} % de etanol
+Gear	Marcha
+Gear (estimated)	Marcha (estimada)
+Gear (estimated) *	Marcha (estimada) *
+Gear choice when cruising	Escolha de marcha em velocidade constante
+Gear ratios, {n}st → top (comma-separated)	Relações de marcha, {n}ª → última (separadas por vírgula)
+Gear use (detected from speed ÷ rpm)	Uso das marchas (detectado por velocidade ÷ rotação)
+Gearing	Relações de marcha
+Gears and lugging	Marchas e motor “afogado”
+Gives distance, hence km/L.	Dá a distância e, portanto, o km/L.
+Goal	Meta
+Goals	Metas
+Green band = healthy range · grey = engine idling · drag to zoom	Faixa verde = faixa saudável · cinza = marcha lenta · arraste para ampliar
+Grey (cold) shading lasting most of the drive.	Sombra cinza (frio) durante a maior parte da viagem.
+Grey zones are the engine idling: compare behaviour stopped vs moving.	As zonas cinza são marcha lenta: compare o comportamento parado e andando.
+Greyed views need signals this log doesn’t have.	Visões em cinza precisam de sinais que este registro não tem.
+Hard accelerations	Acelerações fortes
+Hard braking	Frenagens fortes
+Heading	Direção
+Health	Saúde
+Healthy	Saudável
+Healthy light-load advance.	Avanço saudável em carga leve.
+Healthy looks like	O saudável é assim
+Healthy ranges for this vehicle	Faixas saudáveis para este veículo
+High idle airflow: extra air getting in, or something loading the engine.	Fluxo de ar alto na marcha lenta: ar extra entrando ou algo forçando o motor.
+High revs	Rotação alta
+Highway {n} km/L (G) · {n} km/L (E)	Estrada {n} km/L (G) · {n} km/L (E)
+Hills	Subidas
+History	Histórico
+Hot colours low on a line (high load below ~{n} rpm): lugging the engine.	Cores quentes na parte baixa de uma linha (carga alta abaixo de ~{n} rpm): motor “afogado”.
+Hot intake air together with timing retard (see “Ignition timing vs load”).	Ar de admissão quente junto com atraso de ignição (veja “Ponto de ignição × carga”).
+How fast the crankshaft turns.	A velocidade de giro do virabrequim.
+How much air the engine is moving and how hard it works.	Quanto ar o motor movimenta e quanto ele trabalha.
+How much time the engine spends at each rpm and load: your driving profile.	Quanto tempo o motor passa em cada rotação e carga: seu perfil de direção.
+How the engine responds when you accelerate.	Como o motor responde quando você acelera.
+How to record a useful log	Como gravar um registro útil
+Identity	Identificação
+Idle	Marcha lenta
+Idle %	Marcha lenta %
+Idle (stopped)	Marcha lenta (parado)
+Idle cells above ~{n} L/h: high idle consumption (cold engine, load, leak).	Células de marcha lenta acima de ~{n} L/h: consumo alto parado (motor frio, carga, vazamento).
+Idle quality	Qualidade da marcha lenta
+Idle rpm ±	Variação da marcha lenta (rpm)
+Idle stability and what loads the engine while stopped. Zoom into a grey zone.	Estabilidade da marcha lenta e o que força o motor parado. Amplie uma zona cinza.
+Idle trim %	Correção em marcha lenta %
+Idle vacuum	Vácuo em marcha lenta
+Idling	Em marcha lenta
+If it switches like the upstream sensor, the catalyst is losing efficiency.	Se ela oscila como a sonda pré, o catalisador está perdendo eficiência.
+Ignition advance	Avanço de ignição
+Ignition advance (°)	Avanço de ignição (°)
+Ignition advance at cruise {n}°	Avanço de ignição em velocidade constante {n}°
+Ignition timing vs load	Ponto de ignição × carga
+Ignore	Ignorar
+Import car profile file	Importar arquivo de perfil do carro
+Import car profile file (.json)	Importar arquivo de perfil do carro (.json)
+Import logs from Google Drive	Importar registros do Google Drive
+Import selected	Importar selecionados
+In grey zones: rpm steady within about ±{n}, MAP {n}–{n} kPa, load {n}–{n} %.	Nas zonas cinza: rotação estável em cerca de ±{n}, MAP {n}–{n} kPa, carga {n}–{n} %.
+In range	Na faixa
+Inmetro city, ethanol	Inmetro cidade, etanol
+Inmetro city, gasoline (km/L)	Inmetro cidade, gasolina (km/L)
+Inmetro highway, ethanol	Inmetro estrada, etanol
+Inmetro highway, gasoline	Inmetro estrada, gasolina
+Instant economy	Consumo instantâneo
+Instant economy (km/L)	Consumo instantâneo (km/L)
+Instant economy *	Consumo instantâneo *
+Intake air falls towards ambient ({n}–{n} °C) as speed rises, and climbs when stopped.	O ar de admissão cai até perto do ambiente ({n}–{n} °C) com a velocidade e sobe quando parado.
+Intake air temp	Temp. do ar de admissão
+Intake air temp (°C)	Temp. do ar de admissão (°C)
+Intake air {n} °C on average	Ar de admissão a {n} °C em média
+Intake air {n} °C on average (ambient {n} °C)	Ar de admissão a {n} °C em média (ambiente {n} °C)
+Intake heat soak	Admissão aquecida
+Intake is not restricted.	A admissão não está restrita.
+Is the thermostat / warm-up OK?	A válvula termostática / o aquecimento estão OK?
+Just look around with the sample log	Só explorar com o registro de exemplo
+Knock check	Verificação de detonação
+Knock retard: the ECU pulling spark timing to protect the engine, which wastes fuel.	Atraso por detonação: a ECU atrasa a ignição para proteger o motor, o que desperdiça combustível.
+LTFT %	Correção longa %
+LTFT {n} %	Correção longa {n} %
+Latitude	Latitude
+Learned from the {n} open log of this car.	Aprendido do {n} registro aberto deste carro.
+Learned from the {n} open logs of this car.	Aprendido dos {n} registros abertos deste carro.
+Learned trim by zone	Correção aprendida por zona
+Learning	Aprendizado
+Leg	Trecho
+Litres	Litros
+Load OBD CSV	Carregar CSV OBD
+Load high at idle: something is loading the engine.	Carga alta em marcha lenta: algo está forçando o motor.
+Log	Registro
+Logs	Registros
+Logs in this session	Registros nesta sessão
+Long-term fuel trim	Correção de combustível de longo prazo
+Long-term fuel trim (%)	Correção de combustível de longo prazo (%)
+Long-term fuel trim normal ({n} %)	Correção de longo prazo normal ({n} %)
+Longitude	Longitude
+Look for	O que procurar
+Look up a code	Consultar um código
+Lots of time at high rpm: late shifting.	Muito tempo em rotação alta: trocas tardias.
+Lowest rpm right after an upshift	Menor rotação logo após subir a marcha
+Lugging	Motor “afogado”
+MAP, airflow and load moving together with throttle and rpm.	MAP, fluxo de ar e carga acompanhando a borboleta e a rotação.
+Main finding	Principal achado
+Maintenance	Manutenção
+Make	Marca
+Manifold pressure (MAP)	Pressão do coletor (MAP)
+Manifold pressure (MAP) (kPa)	Pressão do coletor (MAP) (kPa)
+Map	Mapa
+Mapping for {*}	Mapeamento de {*}
+Mass air flow (MAF)	Fluxo de massa de ar (MAF)
+Mass air flow (MAF) (g/s)	Fluxo de massa de ar (MAF) (g/s)
+Mass of air per second entering the engine.	Massa de ar por segundo entrando no motor.
+Max	Máx.
+Max coolant	Arrefecimento máx.
+Max °C	Máx. °C
+Mean	Média
+Measured	Medido
+Measured lambda (wideband)	Lambda medido (sonda banda larga)
+Median upshift	Troca para cima mediana
+Meters/second	Metros/segundo
+Min	Mín.
+Missing:	Faltando:
+Mixture	Mistura
+Mixture control	Controle da mistura
+Model / version	Modelo / versão
+Module voltage	Tensão do módulo
+Module voltage (V)	Tensão do módulo (V)
+More throttle, more air, more fuel. Closed throttle at speed should trigger fuel cut-off.	Mais acelerador, mais ar, mais combustível. Borboleta fechada em movimento deve cortar o combustível.
+Most expensive stretches	Trechos mais caros
+Most of the time between ~{n} and {n} rpm at light to medium load.	Na maior parte do tempo entre ~{n} e {n} rpm com carga leve a média.
+Most points in the upper band: running rich.	A maioria dos pontos na faixa de cima: mistura rica.
+Move to another car	Mover para outro carro
+Move to…	Mover para…
+Name	Nome
+New chat	Nova conversa
+New vehicle	Novo veículo
+Newest first, by the date in the file name.	Mais novos primeiro, pela data no nome do arquivo.
+Next test:	Próximo teste:
+No changes yet.	Nenhuma mudança ainda.
+No goals yet, e.g. “idle share % ≤ {n}”.	Nenhuma meta ainda, ex.: “marcha lenta % ≤ {n}”.
+No maintenance recorded yet.	Nenhuma manutenção registrada ainda.
+No questions yet. Try one of the suggestions below.	Nenhuma pergunta ainda. Experimente uma das sugestões abaixo.
+No readings yet: connect the phone app to this car.	Nenhuma leitura ainda: conecte o app do celular a este carro.
+No upshifts detected in this log.	Nenhuma troca para cima detectada neste registro.
+None	Nenhum
+None (count)	Nenhum (contagem)
+None running.	Nenhum em andamento.
+None yet.	Nenhum ainda.
+Normal for a hot climate; values climb when stopped (heat soak).	Normal em clima quente; sobe quando parado (aquecimento da admissão).
+Note	Observação
+Notes & symptoms (sent to Claude)	Anotações e sintomas (enviados ao Claude)
+Nothing	Nada
+Nothing leaves this device except into your own Google Drive.	Nada sai deste aparelho, exceto para o seu próprio Google Drive.
+O2 dipping lean on a tip-in: hesitation, weak fuel delivery.	Sonda caindo para pobre ao acelerar: hesitação, alimentação de combustível fraca.
+O2 near {n}–{n} V (or fuel rate near zero) during decelerations above ~{n} rpm.	Sonda perto de {n}–{n} V (ou consumo quase zero) nas desacelerações acima de ~{n} rpm.
+O2 sensor B1S1 (upstream)	Sonda lambda B1S1 (pré-catalisador)
+O2 sensor B1S1 (upstream) (V)	Sonda lambda B1S1 (pré-catalisador) (V)
+O2 sensor B1S2 (downstream)	Sonda lambda B1S2 (pós-catalisador)
+O2 sensor B1S2 (downstream) (V)	Sonda lambda B1S2 (pós-catalisador) (V)
+O2 sensor vs fuel trim	Sonda lambda × correção de combustível
+O2 staying high ({n}–{n} V) while coasting in gear: fuel is still being injected.	Sonda alta ({n}–{n} V) no embalo engatado: ainda está injetando combustível.
+O2 switches/min	Oscilações da sonda/min
+Odometer (km)	Hodômetro (km)
+Odometer km	Hodômetro km
+One clean straight line from the origin per gear.	Uma reta limpa saindo da origem para cada marcha.
+Open	Abrir
+Open loop {n} % of warm driving	Malha aberta {n} % da direção com motor quente
+Open printable report	Abrir relatório para imprimir
+Other	Outro
+Other (shown as is)	Outro (mostrado como está)
+Outside air temperature.	Temperatura do ar externo.
+Overlay log	Sobrepor registro
+Overview	Visão geral
+PID mapping	Mapeamento de PIDs
+Pale cells close to {n} % everywhere.	Células claras, perto de {n} % em todo lugar.
+Pick a diagnostic view	Escolha uma visão de diagnóstico
+Points	Pontos
+Points piling up around {n} V: a slow or dying sensor.	Pontos acumulando perto de {n} V: sensor lento ou morrendo.
+Power, torque and other specs	Potência, torque e outras especificações
+Progress across your logs	Evolução nos seus registros
+R$ per litre	R$ por litro
+R$/km	R$/km
+RPM hunting or dipping: dirty throttle body, vacuum leak or misfire.	Rotação oscilando ou caindo: corpo de borboleta sujo, entrada falsa de ar ou falha de ignição.
+Range: whole log	Intervalo: registro inteiro
+Raw samples	Amostras brutas
+Real km/L at last fill-up	km/L real no último abastecimento
+Recognised as	Reconhecido como
+Red growing with load: fuel delivery can’t keep up (pump, filter, pressure).	Vermelho aumentando com a carga: a alimentação de combustível não acompanha (bomba, filtro, pressão).
+Reference	Referência
+Reference values & what they mean for consumption	Valores de referência e o que significam para o consumo
+Refresh	Atualizar
+Relative throttle	Borboleta relativa
+Relative throttle (%)	Borboleta relativa (%)
+Remove	Remover
+Rename	Renomear
+Report	Relatório
+Reset calibration	Zerar calibração
+Retard mostly when intake air is hot: check “Intake heat soak”.	Atraso principalmente com ar de admissão quente: veja “Admissão aquecida”.
+Road	Via
+Road grade	Inclinação da via
+Road grade (%)	Inclinação da via (%)
+Road grade *	Inclinação da via *
+Route	Trajeto
+Route map	Mapa do trajeto
+Routes with a best run (ghost):	Trajetos com melhor volta (fantasma):
+Run time	Tempo ligado
+Run time (s)	Tempo ligado (s)
+STFT + LTFT, the total correction the ECU is applying.	STFT + LTFT, a correção total que a ECU está aplicando.
+STFT oscillates around its centre as the O2 sensor switches: closed-loop control is working.	A STFT oscila em torno do centro conforme a sonda alterna: o controle em malha fechada está funcionando.
+STFT {n} %	Correção curta {n} %
+Sample car (demo data)	Carro de exemplo (dados de demonstração)
+Sample drive (synthetic)	Viagem de exemplo (sintética)
+Sample drive (synthetic) · Built-in sample	Viagem de exemplo (sintética) · Exemplo embutido
+Sample drive · synthetic data	Viagem de exemplo · dados sintéticos
+Samples	Amostras
+Search	Buscar
+Second throttle sensor (redundant track of an electronic throttle).	Segundo sensor da borboleta (pista redundante de uma borboleta eletrônica).
+Sections	Seções
+Select latest {n}	Selecionar os {n} mais recentes
+Self-tuning shift points	Pontos de troca que se ajustam sozinhos
+Send	Enviar
+Send to the phone coach	Enviar ao treinador do celular
+Sensor	Sensor
+Sensor traces	Traçados dos sensores
+Shade	Sombrear
+Shift cheat sheet · {*}	Cola de trocas · {*}
+Shift up at	Subir a marcha em
+Shifting up	Subindo a marcha
+Short-term fuel trim	Correção de combustível de curto prazo
+Short-term fuel trim (%)	Correção de combustível de curto prazo (%)
+Short-term trim active and centred (mean {n} %, ±{n})	Correção curta ativa e centrada (média {n} %, ±{n})
+Should flicker around {n}.	Deve oscilar em torno de {n}.
+Show QR code	Mostrar QR code
+Signal	Sinal
+Smart charging	Carga inteligente
+Smoothing	Suavização
+Spark timing before top dead centre.	Ponto de ignição antes do ponto morto superior.
+Specs	Especificações
+Speed	Velocidade
+Speed band	Faixa de velocidade
+Speed from the gearbox/wheel sensor.	Velocidade pelo sensor do câmbio/roda.
+Speed per {n} rpm	Velocidade a cada {n} rpm
+Speed per {n} rpm (km/h)	Velocidade a cada {n} rpm (km/h)
+Speed per {n} rpm *	Velocidade a cada {n} rpm *
+Speed ÷ fuel rate, capped at {n}.	Velocidade ÷ consumo, limitado a {n}.
+Speed-density estimate: rpm, displacement, volumetric efficiency, MAP and IAT through the ideal gas law.	Estimativa speed-density: rotação, cilindrada, eficiência volumétrica, MAP e IAT pela lei dos gases ideais.
+Start experiment	Iniciar experimento
+Start logging	Começar a gravar
+Statistics	Estatísticas
+Staying below ~{n} V: alternator or belt not charging, battery draining.	Abaixo de ~{n} V: alternador ou correia não carregando, bateria descarregando.
+Staying under ~{n} V for long: alternator or belt not charging.	Abaixo de ~{n} V por muito tempo: alternador ou correia não carregando.
+Std	Desvio
+Steep steps in cumulative fuel: the moments that cost the most.	Degraus no combustível acumulado: os momentos que mais custam.
+Stop	Parar
+Stopped	Parado
+Stopped with the engine on, the car makes {n} km/L. Normal share of idling.	Parado com o motor ligado, o carro faz {n} km/L. Tempo de marcha lenta normal.
+Stops	Paradas
+Street map	Mapa de ruas
+Street map file (.html)	Arquivo de mapa de ruas (.html)
+Stretch	Trecho
+Stuck high = running rich; lazy switching makes mixture control sloppy.	Presa no alto = mistura rica; oscilação lenta deixa o controle de mistura impreciso.
+Sudden dips in timing at steady load and rpm: knock retard.	Quedas bruscas do ponto com carga e rotação estáveis: atraso por detonação.
+Symptoms / notes	Sintomas / anotações
+Sync with Google Drive	Sincronizar com o Google Drive
+System voltage at the ECU; with the engine running the alternator is charging.	Tensão do sistema na ECU; com o motor ligado o alternador está carregando.
+Target	Alvo
+Temperatures	Temperaturas
+The ECU has not had to learn a big correction: base fuelling matches reality.	A ECU não precisou aprender uma correção grande: a injeção base bate com a realidade.
+The main signals together, to spot where something unusual happens.	Os sinais principais juntos, para achar onde algo incomum acontece.
+The thermostat is regulating and the ECU leaves warm-up enrichment.	A válvula termostática está regulando e a ECU sai do enriquecimento de aquecimento.
+Thermostat & warm-up	Válvula termostática e aquecimento
+Thermostat check	Verificação da válvula termostática
+This log	Este registro
+This log lacks the signals for this view	Este registro não tem os sinais para esta visão
+Throttle not returning to its closed value: dirty throttle body or position not learned.	Borboleta não volta ao valor fechado: corpo de borboleta sujo ou posição não aprendida.
+Throttle plate opening. Absolute TPS often reads {n}–{n} % fully closed.	Abertura da borboleta. O TPS absoluto costuma ler {n}–{n} % totalmente fechado.
+Throttle position	Posição da borboleta
+Throttle position (%)	Posição da borboleta (%)
+Throttle position B	Posição da borboleta B
+Throttle position B (%)	Posição da borboleta B (%)
+Time	Tempo
+Time (min)	Tempo (min)
+Time idling	Tempo em marcha lenta
+Time-series explorer	Explorador de séries temporais
+Times	Vezes
+Timing changing smoothly with load and rpm.	Ponto variando suavemente com carga e rotação.
+Timing collapsing while accelerating: knock retard (fuel quality, carbon).	Ponto despencando ao acelerar: atraso por detonação (qualidade do combustível, carbonização).
+Total fuel trim	Correção total de combustível
+Total fuel trim (%)	Correção total de combustível (%)
+Total fuel trim *	Correção total de combustível *
+Total trim	Correção total
+Transmission & tyres	Transmissão e pneus
+Trends need at least {n} drives of this car.	As tendências precisam de pelo menos {n} viagens deste carro.
+Trim jumping positive at idle only: unmetered air (vacuum leak).	Correção subindo só na marcha lenta: ar não medido (entrada falsa de ar).
+Trim map: air leak vs fuel supply	Mapa de correção: entrada de ar × alimentação de combustível
+Two full-tank fill-ups make the first leg.	Dois abastecimentos de tanque cheio formam o primeiro trecho.
+Typical spacing between readings: {n} s. Fewer PIDs per log means faster sampling.	Intervalo típico entre leituras: {n} s. Menos PIDs por registro = amostragem mais rápida.
+Tyre size, e.g. {n}/{n} R1{n}	Medida do pneu, ex.: {n}/{n} R1{n}
+Tyres (OBD ÷ GPS speed): needs GPS speed in the logs	Pneus (velocidade OBD ÷ GPS): precisa de velocidade GPS nos registros
+Tyres (OBD ÷ GPS speed): {n}	Pneus (velocidade OBD ÷ GPS): {n}
+Unit	Unidade
+Upstream O2 sits rich (mean {n} V)	Sonda pré fica rica (média {n} V)
+Upstream O2 stuck high or low, or switching slowly.	Sonda pré presa no alto ou no baixo, ou oscilando devagar.
+Upstream O2 switching normally ({n} crossings / {n} s)	Sonda pré oscilando normalmente ({n} cruzamentos / {n} s)
+Use for current log	Usar no registro atual
+Use the ECU's ethanol reading instead	Usar a leitura de etanol da ECU
+Usual fuel:	Combustível usual:
+Usual gear	Marcha usual
+Vehicle	Veículo
+Vehicle for these logs	Veículo destes registros
+Vehicle for this log	Veículo deste registro
+Vehicle speed	Velocidade do veículo
+Vehicle speed (km/h)	Velocidade do veículo (km/h)
+Vehicles	Veículos
+Verdict	Veredito
+View	Visão
+Visits	Passagens
+Voltage between about {n} and {n} V, higher in the shaded deceleration zones.	Tensão entre cerca de {n} e {n} V, mais alta nas zonas sombreadas de desaceleração.
+Volumetric efficiency (MAP-based fuel estimate)	Eficiência volumétrica (estimativa de combustível pelo MAP)
+Warm cruise	Velocidade constante aquecido
+Warm engine	Motor quente
+Warm idle	Marcha lenta aquecido
+Warm idle baseline (A/C detection):	Referência de marcha lenta aquecido (detecção do ar-condicionado):
+Warm idle {n} rpm, ±{n} · MAP {n} kPa	Marcha lenta aquecido {n} rpm, ±{n} · MAP {n} kPa
+Warm-up min	Aquecimento (min)
+Warm-up normal: median {n} °C once warm	Aquecimento normal: mediana de {n} °C depois de aquecido
+Week of	Semana de
+Welcome to OBD Lab	Bem-vindo ao OBD Lab
+What	O quê
+What else the coach learned	O que mais o treinador aprendeu
+What it checks	O que verifica
+What it is	O que é
+What should I record in my next log to narrow it down?	O que devo gravar no próximo registro para investigar melhor?
+Where in the rpm and load range the ECU is correcting the mixture.	Em que rotação e carga a ECU está corrigindo a mistura.
+Where the engine works	Onde o motor trabalha
+Where the fuel goes over time.	Para onde vai o combustível ao longo do tempo.
+Where the fuel went	Para onde foi o combustível
+Where the peak is: the car’s most economical cruise.	Onde está o pico: a velocidade constante mais econômica do carro.
+Whether air mass, rpm and manifold pressure agree with each other.	Se massa de ar, rotação e pressão do coletor concordam entre si.
+Whether the ECU is pulling spark timing to stop knock, which wastes fuel.	Se a ECU está atrasando a ignição para evitar detonação, o que desperdiça combustível.
+Whether the ECU stops injecting fuel when you lift off in gear.	Se a ECU para de injetar quando você tira o pé engatado.
+Whether the catalytic converter still stores oxygen.	Se o catalisador ainda armazena oxigênio.
+Whether the engine is breathing hot air from the engine bay.	Se o motor está respirando ar quente do cofre.
+Which gear you drive in and how hard the engine works in it.	Em que marcha você anda e quanto o motor trabalha nela.
+Which speed and gear give the best km/L.	Que velocidade e marcha dão o melhor km/L.
+Whole log	Registro inteiro
+Why it matters for consumption	Por que importa para o consumo
+Wide scatter at the same rpm and colour: a dirty or failing MAF/MAP sensor.	Grande dispersão na mesma rotação e cor: sensor MAF/MAP sujo ou com defeito.
+Within about ±{n} % in every zone.	Dentro de cerca de ±{n} % em todas as zonas.
+XY & maps	XY e mapas
+XY scatter & binned maps	Dispersão XY e mapas por faixas
+Year	Ano
+Your logs say	Seus registros dizem
+Your max	Seu máximo
+Your median rpm	Sua rotação mediana
+Your median speed	Sua velocidade mediana
+Your min	Seu mínimo
+Your upshifts in this drive	Suas trocas para cima nesta viagem
+Zoomed range (Charts)	Intervalo ampliado (Gráficos)
+a cold start, idle {n}–{n} min.	partida a frio, marcha lenta por {n}–{n} min.
+active	ativo
+after warm-up	depois do aquecimento
+bad	ruim
+before	antes
+below {n}	abaixo de {n}
+check-engine light	luz de injeção
+closed loop {n} %	malha fechada {n} %
+constant in all {n} samples	constante em todas as {n} amostras
+cost per km	custo por km
+could improve	pode melhorar
+current log	registro atual
+down ({n} to {n} %)	descida ({n} a {n} %)
+driving style	estilo de direção
+e.g. thermostat replaced	ex.: válvula termostática trocada
+eco score (higher)	nota eco (maior)
+engine running	motor ligado
+ethanol pays off below this % of the gasoline price	o etanol compensa abaixo deste % do preço da gasolina
+final {n}, tyre {n}/{n} R1{n}	diferencial {n}, pneu {n}/{n} R1{n}
+flat (±{n} %)	plano (±{n} %)
+from ~{n} km/h	a partir de ~{n} km/h
+fuel-estimate calibration (now {n})	calibração da estimativa de combustível (agora {n})
+full tank	tanque cheio
+good	bom
+idle share % (lower)	marcha lenta % (menor)
+km/L (fill-ups)	km/L (abastecimentos)
+km/L (higher)	km/L (maior)
+km/L (logs)	km/L (registros)
+km/h por {n} rpm	km/h por {n} rpm
+logs cover	cobertura dos registros
+logs said	os registros diziam
+max {n} °C	máx. {n} °C
+mean {n} V	média {n} V
+median {n} rpm · {n} % of {n} upshifts late	mediana {n} rpm · {n} % de {n} trocas atrasadas
+median {n} °C	mediana {n} °C
+no repeated routes yet	nenhum trajeto repetido ainda
+not enough deceleration in this log	desaceleração insuficiente neste registro
+pending codes	códigos pendentes
+raises consumption without setting a code	aumenta o consumo sem gerar código de falha
+real km/L	km/L real
+real km/L (all legs)	km/L real (todos os trechos)
+ref {n} km/L	ref. {n} km/L
+stored codes (latest read)	códigos armazenados (última leitura)
+switch ratio {n}	taxa de oscilação {n}
+target {n}–{n}	alvo {n}–{n}
+thermostat stuck open	válvula termostática travada aberta
+time	tempo
+time in the green band % (higher)	tempo na faixa verde % (maior)
+up ({n}–{n} %)	subida ({n}–{n} %)
+warm cruise	velocidade constante aquecido
+warm idle	marcha lenta aquecido
+warm, closed loop	aquecido, malha fechada
+warn	atenção
+whole log	registro inteiro
+work on this	trabalhe nisto
+workshop, part, cost…	oficina, peça, custo…
+{n} % load at {n} rpm	{n} % de carga a {n} rpm
+{n} % of moving time above {n} rpm	{n} % do tempo andando acima de {n} rpm
+{n} % of moving time below {n} rpm under heavy load	{n} % do tempo andando abaixo de {n} rpm com carga alta
+{n} % of running time · {n} mL burned stopped	{n} % do tempo ligado · {n} mL queimados parado
+{n} % of steady driving could have been one gear higher	{n} % da direção constante poderia ter sido uma marcha acima
+{n} L at idle ({n} % of fuel)	{n} L em marcha lenta ({n} % do combustível)
+{n} L tank, {n}/{n} R1{n} tyres	tanque de {n} L, pneus {n}/{n} R1{n}
+{n} cm³ · {n} cyl · Inmetro {n}/{n} km/L (G)	{n} cm³ · {n} cil. · Inmetro {n}/{n} km/L (G)
+{n} cm³ · {n} cyl · Inmetro {n}/{n} km/L (G) · {n} open log	{n} cm³ · {n} cil. · Inmetro {n}/{n} km/L (G) · {n} registro aberto
+{n} km route (best {n} km/L)	trajeto de {n} km (melhor {n} km/L)
+{n} per {n} km	{n} a cada {n} km
+{n} points shown.	{n} pontos mostrados.
+{n} s average	{n} s em média
+{n} s of decel	{n} s de desaceleração
+{n} signals · {n} min	{n} sinais · {n} min
+{n} useful PIDs missing from this log	{n} PIDs úteis faltando neste registro
+{n} °C after {n} min	{n} °C após {n} min
+{n}–{n} V (yours)	{n}–{n} V (o seu)
+{n}–{n} rpm (yours)	{n}–{n} rpm (o seu)
+{n}–{n} rpm at {n}–{n} % load	{n}–{n} rpm com {n}–{n} % de carga
+{n}–{n} °C (yours)	{n}–{n} °C (o seu)
+· {n} km @ {n} km/L	· {n} km a {n} km/L
+· {n} log	· {n} registro
+· {n} logs	· {n} registros
+{*} max	{*} máx.
+{*} min	{*} mín.
+{n} % of the Inmetro reference ({n} km/L for this mix of city/highway and fuel) · confidence {*}	{n} % da referência Inmetro ({n} km/L para esta mistura de cidade/estrada e combustível) · confiança {*}
+high	alta
+medium	média
+low	baixa
+Heuristics for consumption problems that don’t set a fault code. Tap a row for the reasoning.	Heurísticas para problemas de consumo que não geram código de falha. Toque numa linha para ver o raciocínio.
+Heuristics for consumption problems that don't set a fault code. Tap a row for the reasoning.	Heurísticas para problemas de consumo que não geram código de falha. Toque numa linha para ver o raciocínio.
+Vehicle speed · km/h	Velocidade do veículo · km/h
+Engine RPM · rpm	Rotação do motor · rpm
+Coolant temp · °C	Temp. do arrefecimento · °C
+Total fuel trim · %	Correção total · %
+healthy {n}–{n} (warm idle)	saudável {n}–{n} (marcha lenta aquecido)
+healthy {n}–{n} (after warm-up)	saudável {n}–{n} (depois do aquecimento)
+healthy {n}–{n} (warm, closed loop)	saudável {n}–{n} (aquecido, malha fechada)
+healthy {n}–{n} (engine running)	saudável {n}–{n} (motor ligado)
+healthy {n}–{n} (warm idle) · {*}	saudável {n}–{n} (marcha lenta aquecido) · {*}
+Time (min)	Tempo (min)
+km/h per {n} rpm	km/h a cada {n} rpm
+{*} · {n} min	{*} · {n} min
+Sync	Sincronizar
+Syncing…	Sincronizando…
+Opening new drives…	Abrindo viagens novas…
+no new drives	nenhuma viagem nova
+Drawing graphs {n}/{n}…	Desenhando gráficos {n}/{n}…

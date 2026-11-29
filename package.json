@@ -1,0 +1,21 @@
+{
+  "name": "obd-lab",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "OBD-II driving coach (Android) and log analysis lab (web), synced through Google Drive.",
+  "scripts": {
+    "dev": "vite",
+    "build:web": "vite build --base=/obd-lab/",
+    "build:app": "vite build --base=./ && cap sync android",
+    "preview": "vite preview --base=/obd-lab/"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
+    "vite": "^8.4.0"
+  }
+}

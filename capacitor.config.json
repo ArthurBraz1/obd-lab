@@ -1,0 +1,6 @@
+{
+  "appId": "io.github.arthurbraz1.obdlab",
+  "appName": "OBD Lab",
+  "webDir": "dist",
+  "android": { "allowMixedContent": false }
+}

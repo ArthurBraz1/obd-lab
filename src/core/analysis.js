@@ -170,6 +170,7 @@ function normUnit(u,v,k){const L=(u||'').toLowerCase().replace('º','°').trim()
  return u||(CAT[k]?.u||'')}
 
 /* ---------- session model ---------- */
+const R2=Math.PI/180;
 let SESS=[];export function setSessions(s){SESS=s||[]}export function getSessions(){return SESS}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const safeKey=s=>String(s).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,40)||'sig';

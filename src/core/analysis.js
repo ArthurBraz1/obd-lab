@@ -253,6 +253,7 @@ function stat(a,m,i0=0,i1){if(!a)return null;i1=i1??a.length;const v=[];for(let 
  return{n,mean,std:Math.sqrt(q/n),min:v[0],max:v[n-1],p5:p(0.05),p50:p(0.5),p95:p(0.95)}}
 const refFor=(k,S)=>{const b=k.replace(/_\d+$/,''),c=CAT[b];if(!c||!c.ok)return null;const o=S?.profile?.ranges?.[b];if(Array.isArray(o)&&isFinite(o[0])&&isFinite(o[1])&&o[1]>o[0]){const w=(o[1]-o[0])*0.35;return{...c,ok:o,warn:[+(o[0]-w).toFixed(3),+(o[1]+w).toFixed(3)],custom:1}}return c};
 const judge=(k,s,S)=>{const c=refFor(k,S);if(!c||!s||!s.n)return'na';const m=s.mean;return m>=c.ok[0]&&m<=c.ok[1]?'ok':m>=c.warn[0]&&m<=c.warn[1]?'warn':'bad'};
+let cur=null;const setCurrent=S=>{cur=S};
 const lab=k=>{const c=CAT[k]||CAT[k.replace(/_\d+$/,'')];if(!c)return cur?.signals[k]?.raw||k;return CAT[k]?c.l:c.l+' ('+(cur?.signals[k]?.raw||k)+')'};
 const unitOf=(k,S=cur)=>S?.signals[k]?.u??CAT[k]?.u??'';
 function inRange(a,m,ok){let n=0,c=0;for(let i=0;i<a.length;i++)if(m[i]&&isFinite(a[i])){n++;if(a[i]>=ok[0]&&a[i]<=ok[1])c++}return n?c/n:NaN}
@@ -399,7 +400,7 @@ function coachProfile(S){const V=vehOf(S),sh=shiftSheet(S);if(!sh)return null;co
   floor:{light:sh.min,med:sh.min+300,heavy:Math.min(sh.min+800,3200)},lug:{rpm:1200,loadPct:55},cross,yourShiftRpm:med,
   fuel:{afr:+fp.afr.toFixed(2),dens:Math.round(fp.dens),label:ethLabel(S.eth||0)},idle:rr.rpm||[700,950],ect:rr.ect||[85,105],vbat:rr.vbat||[12.4,14.8],cc:V.cc||999,ve:V.ve||0.8,hill:hillParams(S),logs:ge.logs}}
 
-export{esc,fmt,clamp,CTX,CAT,GROUPS,RULES,classify,BASE_NOTES,GENERIC,clone,vlist,vehOf,pickVehicle,tyreD,gearSpeeds,fuelProps,ethLabel,
+export{setCurrent,uid,safeKey,R2,BUILTIN,esc,fmt,clamp,CTX,CAT,GROUPS,RULES,classify,BASE_NOTES,GENERIC,clone,vlist,vehOf,pickVehicle,tyreD,gearSpeeds,fuelProps,ethLabel,
  parseText,normUnit,csvRows,makeSession,ethFromEcu,ethText,ecuEthSlider,rebuild,resample,buildGrid,addDerived,derive,computeMasks,fuel,gears,stat,refFor,judge,lab,unitOf,
  inRange,crossings,runChecks,smoothArr,runs,FILTERS,filterMask,keysOf,geo,fuelArr,segments,stopList,compareRoute,SC,colorAt,pctl,
  gearTable,coachMin,shiftSheet,gearEconomy,detectShifts,habits,hillStats,hillParams,coachProfile};

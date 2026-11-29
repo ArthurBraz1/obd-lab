@@ -9,12 +9,12 @@
 //
 // Car data never crosses cars: every per-car doc lives under its vehicle folder and every API takes a vid.
 
-export const CAR_DOCS = ['learning', 'health', 'fillups', 'maintenance', 'codes', 'experiments', 'routebests', 'coach'];
+export const CAR_DOCS = ['learning', 'health', 'fillups', 'maintenance', 'codes', 'experiments', 'routebests', 'coach', 'logsettings', 'goals', 'changelog'];
 export const ROAD_DOCS = ['hills', 'stops', 'routes'];
 // How two copies of a document are merged when both sides changed.
 const MERGE = {
   vehicle: 'lww', learning: 'lww', health: 'items', fillups: 'items', maintenance: 'items', codes: 'items',
-  experiments: 'items', routebests: 'items', coach: 'lww', hills: 'cells', stops: 'cells', routes: 'items',
+  experiments: 'items', routebests: 'items', coach: 'lww', logsettings: 'items', goals: 'items', changelog: 'items', hills: 'cells', stops: 'cells', routes: 'items',
 };
 
 export const now = () => Date.now();

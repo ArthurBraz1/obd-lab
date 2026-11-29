@@ -3,6 +3,11 @@
 // displays it; in a browser (Chrome on Android) the same session runs here over Web Serial / Web Bluetooth.
 /* eslint-disable */
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import '@fontsource/barlow/400.css';
+import '@fontsource/barlow/600.css';
+import '@fontsource/barlow-condensed/600.css';
+import '@fontsource/barlow-condensed/700.css';
+import { summarize } from '../core/summary.js';
 import { createSession, pumpJs } from '../core/session.js';
 import { createSimLink } from '../core/sim.js';
 import { createCoach, normalizeProfile, validProfile, memoryStore } from '../core/coach.js';
@@ -25,6 +30,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 let toastT; const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 3500); };
 const LS = { get: (k, d) => { try { const v = localStorage.getItem('coach.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('coach.' + k, JSON.stringify(v)); } catch {} } };
 const show = id => { $$('.screen').forEach(s => s.hidden = s.id !== id); };
+function section(id) { $$('.sect').forEach(x => x.classList.toggle('on', x.id === id)); $$('nav.bar button').forEach(b => b.setAttribute('aria-current', b.dataset.s === id ? 'page' : 'false')); scrollTo(0, 0); }
+document.querySelector('nav.bar').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (b) section(b.dataset.s); });
 const RPMMAX = 5000;
 
 /* ================= CARS & PROFILES (per car, synced with the computer) ================= */
@@ -37,7 +44,8 @@ async function loadCars() {
     const kmh1000 = gearSpeeds(full) || v.kmh1000 || [];
     const coach = await store.getDoc(v.id, 'coach'), learning = await store.getDoc(v.id, 'learning');
     const exps = (await store.items(v.id, 'experiments')).filter(e => !e.done);
-    CARS.push({ exps, id: v.id, name: v.name, identity: v.identity || { vins: [], fingerprints: [] }, kmh1000, cc: v.cc, ve: v.ve, coach: coach && validProfile({ ...coach, kmh1000: coach.kmh1000 || kmh1000 }) ? { ...coach, kmh1000: coach.kmh1000 || kmh1000 } : null, learning: learning || {} });
+    const fu = (await store.items(v.id, 'fillups')).filter(x => x.price > 0).sort((a, b) => b.at - a.at)[0];
+    CARS.push({ exps, price: fu?.price || 0, id: v.id, name: v.name, identity: v.identity || { vins: [], fingerprints: [] }, kmh1000, cc: v.cc, ve: v.ve, coach: coach && validProfile({ ...coach, kmh1000: coach.kmh1000 || kmh1000 }) ? { ...coach, kmh1000: coach.kmh1000 || kmh1000 } : null, learning: learning || {} });
   }
   setGarage(G);
   if (!CARS.find(c => c.id === CURVID)) CURVID = CARS[0]?.id || null;
@@ -53,7 +61,7 @@ function profileOf(vid) {
 function experimentFor(c) { const e = c.exps?.[0]; if (!e) return null; const v = variantFor(e, (e.runs || []).length + (LS.get('expTick.' + e.id, 0))); return { id: e.id, variant: v.name, floor: v.floor }; }
 function withVariant(c) { const x = experimentFor(c); if (!x || !c.coach && !c.kmh1000) return c.coach; const base = c.coach || { type: 'obd-coach-profile', v: 1, kmh1000: c.kmh1000 }; return { ...base, floor: { ...(base.floor || {}), ...x.floor }, experiment: x }; }
 const sessionConfig = () => ({
-  vehicles: CARS.map(c => ({ id: c.id, name: c.name, identity: c.identity, kmh1000: c.kmh1000, cc: c.cc, ve: c.ve, coach: withVariant(c) })),
+  vehicles: CARS.map(c => ({ id: c.id, name: c.name, identity: c.identity, kmh1000: c.kmh1000, cc: c.cc, ve: c.ve, price: c.price, coach: withVariant(c) })),
   learned: Object.fromEntries(CARS.map(c => [c.id, c.learning || {}])),
   settings: { listen: !!SET.listen, listenCal: LS.get('listen', null), gps: SET.gps, hillHints: !!SET.hillHints },
 });
@@ -125,39 +133,57 @@ function cueSound(dir, to, force) {
   } catch {}
 }
 let AC = null; function beep(dir) { try { AC = AC || new AudioContext(); const o = AC.createOscillator(), gn = AC.createGain(); o.frequency.value = dir === 'up' ? 880 : 440; gn.gain.value = 0.08; o.connect(gn).connect(AC.destination); o.start(); o.stop(AC.currentTime + 0.12); } catch {} }
+// RPM arc: 240° sweep, 0 → RPMMAX
+const ARC = { cx: 100, cy: 100, r: 84, a0: 150, sweep: 240 };
+const pt = a => { const r = a * Math.PI / 180; return [ARC.cx + ARC.r * Math.cos(r), ARC.cy + ARC.r * Math.sin(r)]; };
+const angOf = rpm => ARC.a0 + ARC.sweep * clamp(rpm / RPMMAX, 0, 1);
+function arcPath(r1, r2) { if (!(r2 > r1)) return ''; const a = angOf(r1), b = angOf(r2), [x1, y1] = pt(a), [x2, y2] = pt(b); return `M${x1.toFixed(1)} ${y1.toFixed(1)}A${ARC.r} ${ARC.r} 0 ${b - a > 180 ? 1 : 0} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`; }
+$('#arcBg').setAttribute('d', arcPath(0, RPMMAX));
+$('#leds').innerHTML = '<b></b>'.repeat(12);
+// one message at a time, most important first
+function message(o, P) {
+  const f = o.f || {}, V = o.V || {};
+  if (o.lug && !P) return ['k-bad', 'Lugging · shift down'];
+  if (o.showNeutral) return ['k-warn', 'Rolling in neutral · stay in gear'];
+  if (o.lift && !P) return ['k-warn', 'Downhill · lift off'];
+  if (o.ebrake && !P) return ['k-warn', 'Downhill · use engine brake'];
+  if (f.stopAhead && !P) return ['k-warn', `Stop in ${Math.round(f.stopAhead.dist)} m · lift now`];
+  if (V.ect > (o.ectRange || [88, 105])[1] + 3) return ['k-bad', `Engine hot · ${Math.round(V.ect)} °C`];
+  if (o.cut) return ['k-cut', 'Fuel cut · keep coasting'];
+  if (f.idleSecs > 20) return [f.idleSecs > 60 ? 'k-bad' : 'k-warn', f.idleSecs > 60 ? `Idling ${Math.round(f.idleSecs)} s · switch off?` : `Idling ${Math.round(f.idleSecs)} s`];
+  if (f.warmup) return ['k-info', f.warmup.over ? `Warm-up · keep below ${f.warmup.rpmCap}` : 'Warm-up · drive gently'];
+  if (o.ahead && !P) return ['k-info', o.ahead.up ? `Hill ahead ${Math.round(o.ahead.pct)}%${o.ahead.use ? ` · ${o.ahead.use}ª` : ''}` : `Downhill ahead · lift early`];
+  if (f.eco && !P) return ['k-info', `Eco speed ${f.eco.lo}–${f.eco.hi} km/h`];
+  if (f.ghost && !P) return ['k-info', `Best run ${f.ghost.pct > 0 ? '+' : ''}${fmt(f.ghost.pct, 0)}% fuel`];
+  if (f.ac) return ['k-info', 'A/C on'];
+  return ['', ''];
+}
 function renderDrive(o) {
   CUR = o; const V = o.V || {}, P = o.P, g = o.g;
-  $('#gear').textContent = g || (V.spd > 3 ? 'N' : '–'); $('#gear').className = g ? '' : 'none';
-  $('#aUp').classList.toggle('on', P?.dir === 'up'); $('#aDown').classList.toggle('on', P?.dir === 'down');
-  $('#aUpT').textContent = P?.dir === 'up' ? P.to : ''; $('#aDownT').textContent = P?.dir === 'down' ? P.to : '';
-  const d = $('#drive'); d.classList.toggle('glow-up', P?.dir === 'up'); d.classList.toggle('glow-down', P?.dir === 'down');
+  // gear: confirmed, or the last one (dimmed) while the next is being confirmed; N only when really coasting in neutral
+  const gEl = $('#gear');
+  if (g) { gEl.textContent = g; gEl.className = ''; }
+  else if (o.showNeutral) { gEl.textContent = 'N'; gEl.className = 'n'; }
+  else if (o.lastG && V.spd > 3 && (o.now || 0) - (o.lastGAt || 0) < 8000) { gEl.textContent = o.lastG; gEl.className = 'dim'; }
+  else { gEl.textContent = V.spd > 3 ? '·' : '–'; gEl.className = 'n'; }
   const key = P ? P.dir + P.to : '';
-  if (key !== lastPromptKey) {
-    if (key && !REPLAY && (!NATIVE || WEB)) cueSound(P.dir, P.to);     // in the app the background service plays it
-    floodCue(P, g, lastPromptKey);
-  }
+  if (key !== lastPromptKey) { if (key && !REPLAY && (!NATIVE || WEB)) cueSound(P.dir, P.to); floodCue(P, g, lastPromptKey); }
   lastPromptKey = key;
-  const pct = x => clamp(x / RPMMAX * 100, 0, 100) + '%';
-  $('#rbLow').style.left = '0'; $('#rbLow').style.width = g ? pct(o.lo) : '0';
-  if (g) { const lo = o.lo, hi = o.hi; $('#rbBand').style.left = pct(lo); $('#rbBand').style.width = `calc(${pct(Math.min(hi, RPMMAX))} - ${pct(lo)})`; } else $('#rbBand').style.width = '0';
+  // arc: green band of this gear, lugging zone, live value
+  $('#arcBand').setAttribute('d', g ? arcPath(o.lo, Math.min(o.hi, RPMMAX)) : '');
+  $('#arcLug').setAttribute('d', g ? arcPath(Math.max(600, (PROF.lug?.rpm || 1300) - 250), PROF.lug?.rpm || 1300) : '');
   $('#rpmNum').textContent = isFinite(V.rpm) ? Math.round(V.rpm / 10) * 10 + ' rpm' : '– rpm';
-  $('#bCut').classList.toggle('on', !!o.cut); $('#bNeutral').classList.toggle('on', !!o.showNeutral); $('#bLug').classList.toggle('on', o.lug && !P);
+  // shift light: fills over the last ~900 rpm before this gear's upshift point
+  const L = $$('#leds b'), hi = g && o.hi ? o.hi : NaN, lv = isFinite(hi) && isFinite(V.rpm) ? clamp(Math.ceil((V.rpm - (hi - 900)) / 75), 0, 12) : 0;
+  L.forEach((b, i) => b.className = i < lv ? (i < 6 ? 'g' : i < 9 ? 'y' : 'r') : '');
+  $('#leds').classList.toggle('flash', P?.dir === 'up');
+  const [k, t] = message(o, P); const m = $('#msg'); m.className = k; m.textContent = t;
   $('#sSpd').textContent = fmt(V.spd, 0); $('#sKml').textContent = o.kml >= 60 ? '∞' : fmt(o.kml, 1);
   $('#sTrip').textContent = o.L > 0.005 && o.km > 0.05 ? fmt(o.km / o.L, 1) : '–';
-  const e = $('#sEct'); e.textContent = fmt(V.ect, 0); const er = o.ectRange || [88, 105], mins = ((o.wall || Date.now()) - (o.tripStart || Date.now())) / 60000;
-  e.className = V.ect < 70 ? (mins > 15 ? 'warnc' : 'cold') : V.ect < er[0] - 8 && mins > 15 ? 'warnc' : '';
-  HOT = V.ect > er[1] + 3 ? HOT + 1 : 0; $('#bHot').classList.toggle('on', HOT > 10);
-  $('#bLift').classList.toggle('on', o.lift && !P); $('#bEb').classList.toggle('on', o.ebrake && !P);
-  const hb = $('#bHill'); hb.classList.toggle('on', !!o.ahead && !P && !o.lift); if (o.ahead) hb.textContent = o.ahead.up ? `HILL ↗ ${Math.round(o.ahead.pct)}%${o.ahead.use ? ` · ${o.ahead.use}ª` : ''}` : `DOWNHILL ↘ ${Math.round(-o.ahead.pct)}% · lift early`;
-  $('#grade').textContent = o.grSrc ? `${o.G > 1 ? '↗' : o.G < -1 ? '↘' : '→'} ${Math.abs(o.G).toFixed(0)}%${o.grSrc === 'gps' ? ' (gps)' : ''}` : 'road: learning…';
-  // new coaching features
-  const f = o.f || {};
-  const bs = $('#bStop'); bs.classList.toggle('on', !!f.stopAhead && !P); if (f.stopAhead) bs.textContent = `STOP IN ${Math.round(f.stopAhead.dist)} m · LIFT`;
-  const bi = $('#bIdle'); bi.classList.toggle('on', f.idleSecs > 20); if (f.idleSecs > 20) bi.textContent = f.idleSecs > 60 ? `IDLE ${Math.round(f.idleSecs)} s · switch off?` : `IDLE ${Math.round(f.idleSecs)} s`;
-  const be = $('#bEco'); be.classList.toggle('on', !!f.eco && !P && !o.cut); if (f.eco) be.textContent = `ECO ${f.eco.lo}–${f.eco.hi} km/h`;
-  const bw = $('#bWarm'); bw.classList.toggle('on', !!f.warmup); if (f.warmup) bw.textContent = f.warmup.over ? `WARM-UP · keep < ${f.warmup.rpmCap}` : 'WARM-UP · gentle';
-  const bg = $('#bGhost'); bg.classList.toggle('on', !!f.ghost && !P); if (f.ghost) bg.textContent = `BEST RUN ${f.ghost.pct > 0 ? '+' : ''}${fmt(f.ghost.pct, 0)}% fuel`;
-  $('#bAc').classList.toggle('on', !!f.ac);
+  const e = $('#sEct'), er = o.ectRange || [88, 105], mins = ((o.wall || Date.now()) - (o.tripStart || Date.now())) / 60000;
+  e.textContent = fmt(V.ect, 0); e.className = V.ect > er[1] + 3 ? 'hot' : V.ect < 70 ? (mins > 15 ? 'warnc' : 'cold') : V.ect < er[0] - 8 && mins > 15 ? 'warnc' : '';
+  $('#topCar').textContent = o.car || '';
+  $('#grade').textContent = o.grSrc === 'acc' && Math.abs(o.G) >= 2 ? `${o.G > 0 ? '↗' : '↘'} ${Math.abs(o.G).toFixed(0)}%` : '';
   if (o.rs && o.rs.t1 !== RS.t1) { RS.t0 = o.rs.t0; RS.r0 = o.rs.r0; RS.t1 = o.rs.t1; RS.r1 = o.rs.r1; RS.tLocal = performance.now(); }
   document.body.classList.toggle('moving', V.spd > 5 && !REPLAY);
 }
@@ -176,7 +202,7 @@ function needleFrame() {
   if (DRIVING && isFinite(RS.r1)) {
     const dt = RS.t1 - RS.t0; let target = RS.r1;
     if (isFinite(RS.r0) && dt > 20 && dt < 1500) { const slope = (RS.r1 - RS.r0) / dt; target = RS.r1 + slope * Math.min(performance.now() - RS.tLocal, dt); }
-    target = clamp(target, 0, 7000); RS.shown += (target - RS.shown) * 0.35; $('#rbNeedle').style.left = clamp(RS.shown / RPMMAX * 100, 0, 100) + '%';
+    target = clamp(target, 0, 7000); RS.shown += (target - RS.shown) * 0.35; const [nx, ny] = pt(angOf(RS.shown)); const nd = $('#needle'); nd.setAttribute('cx', nx.toFixed(1)); nd.setAttribute('cy', ny.toFixed(1)); $('#arcVal').setAttribute('d', arcPath(0, Math.max(1, RS.shown)));
   }
   requestAnimationFrame(needleFrame);
 }
@@ -244,18 +270,19 @@ async function endDrive() {
   const info = W.sess.endTrip(); W.csv.push(W.sess.drainCsv()); for (const e of W.sess.drainEvents()) handleEvent(e);
   const text = W.csv.join('');
   if (!W.demo && info.rows >= 25 && info.vid) await saveTrip(info.vid, info.file, text, info);
-  openSummary(info.summary, (Date.now() - (info.start || Date.now())) / 60000, { vid: info.vid, file: info.file, text, demo: W.demo });
+  openSummary(info.summary, (Date.now() - (info.start || Date.now())) / 60000, { vid: info.vid, file: info.file, text, demo: W.demo, sum: info.sum });
 }
 async function finishNativeDrive() {
   DRIVING = false; try { await wake?.release(); } catch {} wake = null;
   const imported = await importNativeTrips();
   const last = imported[0];
-  if (last) openSummary(last.meta.summary, (Date.now() - last.meta.start) / 60000, { vid: last.meta.vid, file: last.file });
+  if (last) openSummary(last.meta.summary, (Date.now() - last.meta.start) / 60000, { vid: last.meta.vid, file: last.file, sum: last.meta.sum });
   else { renderHome(); show('home'); }
 }
 async function saveTrip(vid, file, text, info) {
   const P = parseText(text), S = makeSession(file.replace(/\.csv$/, ''), P.format, P.sigs, { vid });
-  await store.addLog(vid, file, text, { start: info.start, durationMin: S.duration / 60, km: info.km, kml: info.L > 0.01 ? info.km / info.L : null, source: 'phone' });
+  if (!info.sum && info.summary) { const car = CARS.find(c => c.id === vid); info.sum = summarize(info.summary, S.duration / 60, { lug: PROF.lug?.rpm, ect: PROF.ect, price: car?.price || 0 }); }
+  await store.addLog(vid, file, text, { start: info.start, durationMin: S.duration / 60, km: info.km, kml: info.L > 0.01 ? info.km / info.L : null, source: 'phone', remoteId: info.remoteId, score: info.sum?.score ?? null, cost: info.sum?.cost ?? null, sum: info.sum || null, summary: info.summary || null });
   const car = CARS.find(c => c.id === vid), x = car && experimentFor(car);
   if (x) {
     LS.set('expTick.' + x.id, LS.get('expTick.' + x.id, 0) + 1);
@@ -285,28 +312,41 @@ async function syncSafe() { if (!isConnected()) { try { await connectDrive(false
 
 /* ================= SUMMARY ================= */
 let SUMT = null;
-function openSummary(T, mins, ctx = {}) {
+const scoreCls = s => s == null ? '' : s >= 75 ? 'g' : s >= 55 ? 'y' : 'r';
+async function openSummary(T, mins, ctx = {}) {
   SUMT = { T, ctx };
   if (!T) { renderHome(); show('home'); return; }
-  $('#sumWhen').textContent = `${new Date(T.start || Date.now()).toLocaleString()} · ${fmt(mins, 0)} min · ${CARS.find(c => c.id === ctx.vid)?.name || T.vehicle || ''}`;
-  $('#sumReplay').hidden = !ctx.replay; if (ctx.replay) $('#sumReplay').textContent = `Replay of ${ctx.replay}: what the coach would have shown on that drive. Prompt counts are approximate: Torque logs update each value only every few seconds. “Prompts followed” = you changed gear that way within 8 s anyway.`;
-  const pc = (a, b) => b > 5 ? fmt(a / b * 100, 0) + ' %' : '–';
-  const fo = T.followed || { up: 0, down: 0 }, pr = T.prompts || { up: 0, down: 0 };
-  const cells = [[fmt(T.km, 1) + ' km', 'distance'], [T.L > 0.01 ? fmt(T.km / T.L, 1) + ' km/L' : '–', 'average (estimated)'], [pc(T.greenT, T.inGearT), 'time in the green band'],
-    [`${fo.up + fo.down} / ${pr.up + pr.down}`, 'prompts followed'], [fmt(T.cutT, 0) + ' s', 'coasting with fuel cut'], [fmt(T.neutralT, 0) + ' s', 'rolling in neutral'],
-    [fmt(T.idleT / 60, 1) + ' min', `idling (${fmt(T.idleL * 1000, 0)} mL)`], [T.maxEct > -99 ? fmt(T.maxEct, 0) + ' °C' : '–', 'max coolant']];
-  const gk = T.gradeKm || {}, kl = o => o && o.L > 0.005 && o.km > 0.1 ? fmt(o.km / o.L, 1) + ' km/L' : '–'; if (gk.up || gk.down) cells.push([kl(gk.up), `climbing (${fmt(gk.up?.km || 0, 1)} km)`], [kl(gk.down), `descending (${fmt(gk.down?.km || 0, 1)} km)`]);
-  $('#sumGrid').innerHTML = cells.map(([v, l]) => `<div class="card"><div class="big-n" style="font-size:24px">${v}</div><div class="small muted">${l}</div></div>`).join('');
-  const tips = [];
-  if (pr.up >= 3 && fo.up / pr.up < 0.5) tips.push('Most upshift prompts were not followed. Try changing up as soon as the ▲ appears: small engines are cheapest at low rpm with firm throttle.');
-  if (T.neutralT > 20) tips.push(`You rolled ${fmt(T.neutralT, 0)} s in neutral or with the clutch down. Stay in gear when slowing: above ~1,200 rpm the fuel is cut completely.`);
-  if (T.idleT > 180) tips.push(`${fmt(T.idleT / 60, 1)} min of idling burned about ${fmt(T.idleL * 1000, 0)} mL for 0 km.`);
-  if (T.lugT > 15) tips.push(`${fmt(T.lugT, 0)} s lugging below ${PROF.lug.rpm} rpm with the pedal down. Change down one gear instead.`);
-  const er = PROF.ect || [88, 105]; if (mins > 12 && T.maxEct > -99 && T.maxEct < er[0] - 5) tips.push(`Coolant never reached ${er[0]} °C (max ${fmt(T.maxEct, 0)} °C). The engine stays in warm-up mode and uses more fuel: check the thermostat / coolant sensor.`);
-  if (!tips.length) tips.push('Nice drive: nothing stood out. Open OBD Lab on the computer to keep refining your shift points.');
-  $('#sumTips').innerHTML = '<b>What to work on</b>' + tips.map(t => `<div class="small">• ${t}</div>`).join('');
+  const car = CARS.find(c => c.id === ctx.vid), S = ctx.sum || summarize(T, mins, { lug: PROF.lug?.rpm, ect: PROF.ect, price: car?.price || 0 });
+  $('#sumWhen').textContent = [new Date(T.start || Date.now()).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }), `${fmt(mins, 0)} min`, car?.name || T.vehicle].filter(Boolean).join(' · ');
+  $('#sumReplay').hidden = !ctx.replay; if (ctx.replay) $('#sumReplay').textContent = `Replay of ${ctx.replay}: what the coach would have shown on that drive.`;
+  const sc = $('#sumScore'); sc.textContent = S.score ?? '–'; sc.className = scoreCls(S.score);
+  $('#sumStats').innerHTML = [[fmt(S.km, 1), 'km'], [fmt(S.kml, 1), 'km/L'], [isFinite(S.cost) ? 'R$ ' + S.cost.toFixed(2) : '–', isFinite(S.cost) ? 'fuel cost' : 'cost (add a fill-up price)'], [T.maxEct > -99 ? fmt(T.maxEct, 0) + ' °C' : '–', 'max coolant']].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
+  // compared with this car's usual drives
+  let vs = '';
+  if (car && isFinite(S.kml)) { const L = (await store.logs(car.id)).filter(m => isFinite(m.kml) && m.km > 1 && m.name !== ctx.file); if (L.length >= 2) { const avg = L.reduce((a, m) => a + m.kml * m.km, 0) / L.reduce((a, m) => a + m.km, 0), d = (S.kml / avg - 1) * 100; vs = `${Math.abs(d) < 2 ? 'About the same as' : d > 0 ? `${fmt(d, 0)}% better than` : `${fmt(-d, 0)}% worse than`} your average for this car (${fmt(avg, 1)} km/L over ${L.length} drives).`; } }
+  $('#sumVs').textContent = vs;
+  $('#sumTips').innerHTML = '<h2>What to work on</h2>' + S.tips.map(t => `<div>${esc(t)}</div>`).join('');
+  const fo = T.followed || { up: 0, down: 0 }, pr = T.prompts || { up: 0, down: 0 }, pc = (a, b) => b > 5 ? fmt(a / b * 100, 0) + ' %' : '–';
+  $('#sumGrid').innerHTML = '<table>' + [['Time in the green band', pc(T.greenT, T.inGearT)], ['Prompts followed', `${fo.up + fo.down} of ${pr.up + pr.down}`], ['Coasting with fuel cut', fmt(T.cutT, 0) + ' s'], ['Rolling in neutral', fmt(T.neutralT, 0) + ' s'], ['Idling', `${fmt(T.idleT / 60, 1)} min (${fmt(T.idleL * 1000, 0)} mL)`], ['Lugging', fmt(T.lugT, 0) + ' s']].map(([a, b]) => `<tr><td>${a}</td><td class="num">${b}</td></tr>`).join('') + '</table>';
   $('#btnShare').hidden = !!ctx.demo || !!ctx.replay;
-  show('sum');
+  show('sum'); routeMap(ctx);
+}
+// route coloured by instant fuel efficiency (from the drive's own CSV)
+async function routeMap(ctx) {
+  const box = $('#sumMap'); box.hidden = true;
+  let text = ctx.text; if (!text && ctx.vid && ctx.file) { try { text = await store.logText(ctx.vid, ctx.file); } catch {} }
+  if (!text) return;
+  const lines = text.trim().split('\n'), h = lines[0].split(','), ia = h.indexOf('Latitude'), io = h.indexOf('Longitude'), is = h.indexOf('Speed (OBD)(km/h)'), im = h.indexOf('Mass Air Flow Rate(g/s)');
+  if (ia < 0 || io < 0) return;
+  const P = []; for (let i = 1; i < lines.length; i += 2) { const c = lines[i].split(','), la = +c[ia], lo = +c[io], v = +c[is], m = +c[im]; if (isFinite(la) && isFinite(lo) && la) P.push([lo, la, v > 3 && m > 0 ? v / (m * 3600 / (14.7 * 740)) : NaN]); }
+  if (P.length < 10) return;
+  const x0 = Math.min(...P.map(p => p[0])), x1 = Math.max(...P.map(p => p[0])), y0 = Math.min(...P.map(p => p[1])), y1 = Math.max(...P.map(p => p[1])), k = Math.cos(((y0 + y1) / 2) * Math.PI / 180);
+  const W = 320, sx = (x1 - x0) * k, sy = y1 - y0, sc = (W - 20) / Math.max(sx, sy, 1e-6), H = Math.max(120, sy * sc + 20);
+  const X = p => 10 + (p[0] - x0) * k * sc, Y = p => H - 10 - (p[1] - y0) * sc;
+  const col = e => !isFinite(e) ? 'var(--mut)' : e > 16 ? 'var(--up)' : e > 10 ? 'var(--down)' : 'var(--bad)';
+  let seg = ''; for (let i = 1; i < P.length; i++) seg += `<line x1="${X(P[i - 1]).toFixed(1)}" y1="${Y(P[i - 1]).toFixed(1)}" x2="${X(P[i]).toFixed(1)}" y2="${Y(P[i]).toFixed(1)}" stroke="${col(P[i][2])}" stroke-width="4" stroke-linecap="round"/>`;
+  box.innerHTML = `<h2>Route</h2><svg viewBox="0 0 ${W} ${H.toFixed(0)}" role="img" aria-label="Route coloured by fuel efficiency">${seg}</svg><div class="legend"><span style="color:var(--up)">over 16 km/L</span><span style="color:var(--down)">10–16</span><span style="color:var(--bad)">under 10</span></div>`;
+  box.hidden = false;
 }
 $('#btnShare').onclick = async () => { $('#btnShare').disabled = true; try { await connectDrive(true); await syncNow(); toast('Synced with Google Drive.'); } catch (e) { toast('Sync failed: ' + (e.message || e)); } $('#btnShare').disabled = false; };
 $('#btnSave').onclick = async () => {
@@ -330,7 +370,7 @@ async function startReplay(file) {
     if (first) { first = false; if (!st.useAcc) toast(`Speed updates every ~${(st.medGap / 1000).toFixed(1)} s in this log: road grade from GPS altitude only.`); }
     const T = coach.TRIP, o = st.o, V = coach.V;
     RS.t0 = RS.t1; RS.r0 = RS.r1; RS.t1 = st.vt; RS.r1 = V.rpm; RS.tLocal = performance.now();
-    renderDrive({ ...o, V: { ...V }, P: coach.C.prompt, grSrc: coach.GR.src, km: T.km, L: T.L, tripStart: T.start, ectRange: coach.profile.ect, wall: L.t0 + st.vt, f: {} });
+    renderDrive({ ...o, V: { ...V }, P: coach.C.prompt, grSrc: coach.GR.src, km: T.km, L: T.L, tripStart: T.start, ectRange: coach.profile.ect, wall: L.t0 + st.vt, f: {}, lastG: coach.C.lastG, lastGAt: coach.C.lastGAt, now: st.vt, car: PROF.vehicle });
     if (st.vt % 1000 < 100) status(`replay ${speed}× · ${fmtT(st.vt / 1000)} / ${fmtT(st.duration)}`, 'ok');
     await new Promise(r => setTimeout(r, 100 / speed));
   }
@@ -419,18 +459,34 @@ function renderVinfo() {
   ].map(([k, v]) => `<div><b>${k}:</b> ${esc(v)}</div>`).join('');
 }
 async function renderTrips() {
-  if (!CARS.length) { $('#trips').textContent = 'No cars yet.'; return; }
+  if (!CARS.length) { $('#trips').innerHTML = '<p class="muted">Add your cars first: import the car profile file in Settings, or sync with Google Drive.</p>'; return; }
   const rows = [];
-  for (const c of CARS) for (const m of (await store.logs(c.id)).slice(0, 5)) rows.push({ ...m, car: c.name });
+  for (const c of CARS) for (const m of (await store.logs(c.id)).slice(0, 15)) rows.push({ ...m, car: c.name, vid: c.id });
   rows.sort((a, b) => (b.start || b.addedAt || 0) - (a.start || a.addedAt || 0));
-  $('#trips').innerHTML = rows.length ? `<table><tr><th>When</th><th>car</th><th>km</th><th>km/L</th></tr>${rows.slice(0, 8).map(r => `<tr><td>${new Date(r.start || r.addedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc(r.car)}</td><td>${fmt(r.km, 1)}</td><td>${fmt(r.kml, 1)}</td></tr>`).join('')}</table>` : 'No drives yet.';
+  $('#trips').innerHTML = rows.length ? rows.slice(0, 25).map((r, i) => `<button class="drv" data-i="${i}"><span class="sc ${scoreCls(r.score)}">${r.score ?? '–'}</span><span><b>${new Date(r.start || r.addedAt).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</b><br><span class="small muted">${esc(r.car)}${r.remoteOnly ? ' · in Drive' : ''}</span></span><span class="num" style="text-align:right">${fmt(r.km, 1)} km<br><span class="small muted">${fmt(r.kml, 1)} km/L${isFinite(r.cost) && r.cost ? ' · R$ ' + r.cost.toFixed(2) : ''}</span></span></button>`).join('') : '<p class="muted">No drives yet. Start one from the Drive tab.</p>';
+  $('#trips').onclick = e => { const b = e.target.closest('.drv'); if (!b) return; const r = rows[+b.dataset.i]; if (r.summary) openSummary(r.summary, r.durationMin || 0, { vid: r.vid, file: r.name, sum: r.sum }); else toast('Open this drive in OBD Lab on the computer for its analysis.'); };
+  // thermostat alert from the most recent drive's summary
+  const last = rows.find(r => r.sum);
+  const cc = $('#coldCard'); cc.hidden = !(last?.sum?.coldStreak >= 3);
+  if (!cc.hidden) cc.innerHTML = `<b>Engine running cold</b><div class="small">${esc(last.sum.tips[0])}</div>`;
+}
+async function renderChips() {
+  const car = CARS.find(c => c.id === CURVID);
+  $('#dotCar').className = car ? 'ok' : 'warn';
+  let ad = 'Adapter', ok = false;
+  if (NATIVE) { try { const s = await Obd.status(); ok = !!s.adapter; ad = s.running ? 'Connected' : s.adapterName || 'Choose adapter'; $('#dotAd').className = s.running ? 'ok' : ok ? '' : 'warn'; } catch {} }
+  else { const k = webKind(); $('#dotAd').className = k ? '' : 'warn'; ad = k ? (k === 'serial' ? 'Classic Bluetooth' : 'BLE') : 'Choose adapter'; }
+  $('#chipAd').textContent = ad;
+  const t = await store.local.get('meta:lastSync').catch(() => null);
+  $('#dotSync').className = isConnected() ? 'ok' : t ? '' : 'warn';
+  $('#chipSync').textContent = t ? 'Synced ' + new Date(t).toLocaleString('pt-BR', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : 'Not synced';
 }
 function renderHome() {
   const car = CARS.find(c => c.id === CURVID);
   renderCarSel(); renderVinfo();
-  $('#sheetCar').textContent = car ? car.name : 'demo';
-  renderSheet($('#sheet')); renderTrips(); renderCodes(); lsInfo();
-  const x = car && experimentFor(car); $('#liveNote').hidden = !x; if (x) $('#liveNote').textContent = `A/B experiment running: the next drive uses variant ${x.variant} (gentle upshift floor ${x.floor.light} rpm).`;
+  $('#sheetCar').textContent = car ? car.name : 'Car';
+  renderSheet($('#sheet')); renderTrips(); renderCodes(); lsInfo(); renderChips();
+  const x = car && experimentFor(car); $('#liveNote').hidden = !x; if (x) $('#liveNote').textContent = `A/B experiment running: the next drive uses variant ${x.variant} (gentle upshift at ${x.floor.light} rpm).`;
 }
 async function adapterUi() {
   $('#nativeAdapter').hidden = !NATIVE; $('#webAdapter').hidden = NATIVE; $('#rowBubble').hidden = !NATIVE; $('#rowTrig').hidden = !NATIVE;
@@ -476,7 +532,9 @@ async function renderSetup() {
     ['cars', 'Your cars', CARS.length ? CARS.map(c => c.name).join(' · ') : 'Import the car profile file below, or sync with Drive after importing it on the computer.', CARS.length > 0],
   ] : [['drive', 'Connect Google Drive', 'Your cars and logs sync with the computer through your own Drive.', isConnected() || CARS.length > 0]];
   $('#setupList').innerHTML = items.map(([k, t, d, ok]) => `<div class="chk"><span class="${ok ? 'okm' : 'nom'}">${ok ? '✓' : '•'}</span><div class="grow"><b>${t}</b><div class="small muted">${d}</div></div>${ok && k !== 'samsung' ? '' : `<button class="small" data-k="${k}">${ok ? 'Again' : 'Do it'}</button>`}</div>`).join('');
-  return items.every(i => i[3] || i[0] === 'overlay' || i[0] === 'bgloc');
+  const left = items.filter(i => !i[3] && i[0] !== 'overlay' && i[0] !== 'bgloc');
+  $('#setupCard').hidden = !left.length; $('#setupLeft').textContent = left.map(i => i[1]).join(' · ');
+  return !left.length;
 }
 $('#setupList').onclick = async e => {
   const b = e.target.closest('button[data-k]'); if (!b) return; const k = b.dataset.k;
@@ -498,7 +556,7 @@ async function importCars(e) {
   catch (err) { toast('Not a car profile file: ' + (err.message || err)); }
 }
 $('#carFile').onchange = importCars; $('#carFile2').onchange = importCars;
-$('#btnSetup').onclick = async () => { await renderSetup(); show('setup'); };
+$('#btnSetup').onclick = $('#btnSetup2').onclick = async () => { await renderSetup(); show('setup'); };
 $('#btnSetupDone').onclick = async () => { LS.set('setupSeen', true); await adapterUi(); renderHome(); show('home'); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#setup').hidden) renderSetup(); });
 

@@ -1,6 +1,10 @@
 // OBD Lab · computer app (analysis). UI carried over from the original OBD Lab; engines from src/core;
 // storage: per-car store synced with Google Drive (src/lab/store-glue.js).
 /* eslint-disable */
+import '@fontsource/barlow/400.css';
+import '@fontsource/barlow/600.css';
+import '@fontsource/barlow/700.css';
+import '@fontsource/barlow-condensed/700.css';
 import * as A from '../core/analysis.js';
 import { store, loadGarage, saveVehicleSoon, importVehicleFile, saveLog, saveLogSettings, logSettings, guessCar, logStart, connectDrive, syncNow, isConnected, isSyncing } from './store-glue.js';
 import { mountExtras, renderExtras, EXTRA_TABS } from './extras.js';

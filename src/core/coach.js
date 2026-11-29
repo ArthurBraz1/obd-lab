@@ -10,7 +10,7 @@ export function normalizeProfile(P){const D=COACH_DEFAULTS;return{...D,...P,floo
 export const memoryStore=()=>{const m={};return{get:(k,d)=>k in m?m[k]:d,set:(k,v)=>{m[k]=v}}};
 const RPMMAX=5000;
 
-export function createCoach({profile,store=memoryStore(),clock=()=>Date.now(),onPrompt=()=>{},simulatedMotion=false,robustGrade=true,options={}}={}){
+export function createCoach({profile,store=memoryStore(),clock=()=>Date.now(),onPrompt=()=>{},simulatedMotion=false,robustGrade=true,fastPrompt=true,options={}}={}){
  const OPT={hillHints:false,...options};
  let PROF=normalizeProfile(profile||{});let GEO=null;let SIMMOTION=simulatedMotion;let REPLAY=null;const clockNow=()=>REPLAY?REPLAY.epoch:clock();
 const K=()=>PROF.kmh1000,NG=()=>PROF.kmh1000.length;
@@ -61,7 +61,7 @@ function gradeTick(now,spdHist){
     // trust it only if calibrated at a stop since the phone last moved, plausible, and not contradicted by GPS altitude
     if(isFinite(GR.gpsG)&&V.spd>15){GR.diff+=((g-GR.gpsG)-GR.diff)*Math.min(1,(V.spd/3.6)*0.25/300)}
     GR.ok=!!(GR.cal&&GR.n>120&&Math.abs(g)<=15&&Math.abs(GR.diff)<3.5);
-    if(!GR.ok){if(isFinite(GR.gpsG)){GR.g=clamp(GR.gpsG,-8,8);GR.src='gps'}else{GR.src=null;GR.g=0}return}}
+    if(!GR.ok){GR.src=null;GR.g=0;return}}
    GR.g=GR.src==='acc'?GR.g+(g-GR.g)*0.15:g;GR.src='acc';return}}
  // fallback: GPS altitude vs distance travelled
  if(isFinite(GR.gpsG)){GR.g=GR.gpsG;GR.src='gps'}}
@@ -98,11 +98,16 @@ function coachTick(now){
  let g0=gearFromRatio();if(idleish&&flat)g0=null;
  if(g0===C.gCand)C.gCnt++;else{C.gCand=g0;C.gCnt=1}
  if(C.gCnt>=2&&g0!==C.gear){if(g0&&C.gear&&g0!==C.gear)C.lastGearChange=now;C.gear=g0}
+ if(C.gear){C.lastG=C.gear;C.lastGAt=now}
  if(!g0&&C.gCnt>=2)C.gear=null;
  // acceleration from speed history (km/h per s)
  C.spdHist.push([now,V.spd]);while(C.spdHist.length&&now-C.spdHist[0][0]>2000)C.spdHist.shift();
  const dv=C.spdHist.length>1?(V.spd-C.spdHist[0][1])/((now-C.spdHist[0][0])/1000||1):0;
  const p=pedal(),b=band(p),g=C.gear,n=NG();
+ let rate=0;if(fastPrompt){const H=C.rHist.filter(h=>now-h[0]<=1200);if(H.length>=3){const mt=H.reduce((a,h)=>a+h[0],0)/H.length,mr=H.reduce((a,h)=>a+h[2],0)/H.length;let sxy=0,sxx=0;for(const h of H){sxy+=(h[0]-mt)*(h[2]-mr);sxx+=(h[0]-mt)**2}rate=sxx?sxy/sxx*1000:0}}
+ const LEAD=0.5,rpmUp=V.rpm+(fastPrompt&&p>3?Math.max(0,Math.min(rate,1500))*LEAD:0),rpmDn=V.rpm+(fastPrompt?Math.min(0,Math.max(rate,-1500))*LEAD:0);
+ if(fastPrompt&&isFinite(HEAD)){C.hH=(C.hH||[]);C.hH.push([now,HEAD]);while(C.hH.length&&now-C.hH[0][0]>2500)C.hH.shift()}
+ const turning=fastPrompt&&C.hH&&C.hH.length>1&&(()=>{const a=C.hH[0],z=C.hH[C.hH.length-1];let d=Math.abs(z[1]-a[1]);if(d>180)d=360-d;return d/Math.max(0.5,(z[0]-a[0])/1000)>12})();
  gradeTick(now,C.spdHist);const G=GR.src?GR.g:0,HP=PROF.hill||{};const upK=HP.upRpmPerPct??50,dnK=HP.downRpmPerPct??30;
  const floorEff=bb=>G>1.5?PROF.floor[bb]+upK*Math.min(G,10):G<-3?Math.max(1200,PROF.floor[bb]-dnK*Math.min(-G,10)):PROF.floor[bb];
  const lugEff=PROF.lug.rpm+(G>1.5?25*Math.min(G,10):0);
@@ -110,15 +115,15 @@ function coachTick(now){
  if(g&&V.spd>8){
   const f=floorEff(b);
   // upshift: next gear lands at/above the floor, not braking, and (gentle) past the learned cheapest-gear speed
-  if(g<n&&dv>-1.5&&p>3&&!(G<-3&&dv>-0.5)){const c=PROF.cross&&PROF.cross[g];if(V.rpm>=upRpm(g,f)&&!(b==='light'&&c&&V.spd<c)){let to=g+1;if(b==='light'&&G<=1.5&&dv<4&&g+2<=n&&V.rpm>=upRpm(g,f)*K()[g+1]/K()[g])to=g+2;want={dir:'up',to}}}
+  if(g<n&&dv>-1.5&&p>3&&!(G<-3&&dv>-0.5)){const c=PROF.cross&&PROF.cross[g];if(rpmUp>=upRpm(g,f)&&!(b==='light'&&c&&V.spd<c)){let to=g+1;if(b==='light'&&G<=1.5&&dv<4&&g+2<=n&&V.rpm>=upRpm(g,f)*K()[g+1]/K()[g])to=g+2;want={dir:'up',to}}}
   // downshift: lugging under load
-  if(g>=2&&((V.rpm<lugEff&&(p>40||V.load>PROF.lug.loadPct))||(V.rpm<1000&&p>8))){let to=g-1;for(let h=g-1;h>=1;h--){to=h;if(V.rpm*K()[g-1]/K()[h-1]>=floorEff('med'))break}want={dir:'down',to}}
+  if(g>=2&&!(fastPrompt&&(turning||dv<-2))&&((rpmDn<lugEff&&V.rpm<lugEff+150&&(p>40||V.load>PROF.lug.loadPct))||(V.rpm<1000&&p>8))){let to=g-1;for(let h=g-1;h>=1;h--){to=h;if(V.rpm*K()[g-1]/K()[h-1]>=floorEff('med'))break}want={dir:'down',to}}
  }
  // debounce: hold ~1 s before showing, 2 s quiet after a gear change, clear after 0.5 s
  const key=want?want.dir+want.to:null;
  if(key!==C.cond){C.cond=key;C.condSince=now}
  const quiet=now-C.lastGearChange<2000;
- if(want&&!quiet&&now-C.condSince>=(want.dir==='up'?1000:1200)){if(!C.prompt||C.prompt.dir!==want.dir){TRIP.prompts[want.dir]++;TRIP.pend={dir:want.dir,from:g,t:now};onPrompt(want)}C.prompt=want;C.clearSince=0}
+ if(want&&!quiet&&now-C.condSince>=(fastPrompt?(want.dir==='up'?400:600):(want.dir==='up'?1000:1200))){if(!C.prompt||C.prompt.dir!==want.dir){TRIP.prompts[want.dir]++;TRIP.pend={dir:want.dir,from:g,t:now};onPrompt(want)}C.prompt=want;C.clearSince=0}
  else if(C.prompt&&(!want||want.dir!==C.prompt.dir)){if(!C.clearSince)C.clearSince=now;if(now-C.clearSince>500||(g&&TRIP.pend&&g!==TRIP.pend.from))C.prompt=null}
  if(TRIP.pend&&g&&g!==TRIP.pend.from){if((TRIP.pend.dir==='up'&&g>TRIP.pend.from)||(TRIP.pend.dir==='down'&&g<TRIP.pend.from))TRIP.followed[TRIP.pend.dir]++;TRIP.pend=null}
  if(TRIP.pend&&now-TRIP.pend.t>8000)TRIP.pend=null;

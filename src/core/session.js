@@ -12,6 +12,7 @@ import { createCoach, normalizeProfile, validProfile } from './coach.js';
 import { FeatureEngine } from './features.js';
 import { PIDS, parse01, decode, addSupported, decodeVIN, decodeAsciiInfo, vinInfo, fingerprint, decodeDTCs, decodeReadiness } from './obd.js';
 import { matchVehicle, guessVehicleFromRatios } from './store.js';
+import { summarize } from './summary.js';
 
 // values the coach reads, by PID (same mapping as the original app)
 const NAME = { '04': 'load', '05': 'ect', '0B': 'map', '0C': 'rpm', '0D': 'spd', '0F': 'iat', '10': 'maf', '11': 'tps', '42': 'vbat', '45': 'tps' };
@@ -111,7 +112,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
       }
     }
     record(o);
-    lastO = { ...o, f: lastF, rs: { ...RS }, vid, car: vehicle?.name || null, km: T.km, L: T.L, now, V: { ...V }, P: coach.C.prompt ? { dir: coach.C.prompt.dir, to: coach.C.prompt.to } : null, grSrc: coach.GR.src || null, grOk: !!coach.GR.ok, tripStart: T.start, ectRange: coach.profile.ect, wall: clock() };
+    lastO = { ...o, f: lastF, rs: { ...RS }, vid, car: vehicle?.name || null, km: T.km, L: T.L, now, V: { ...V }, P: coach.C.prompt ? { dir: coach.C.prompt.dir, to: coach.C.prompt.to } : null, grSrc: coach.GR.src || null, grOk: !!coach.GR.ok, lastG: coach.C.lastG || null, lastGAt: coach.C.lastGAt || 0, tripStart: T.start, ectRange: coach.profile.ect, wall: clock() };
     return lastO;
   }
 
@@ -202,7 +203,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
         if (MULTI) { pids = []; for (let k = 0; k < Math.min(6, SLOW.length); k++) pids.push(SLOW[si++ % SLOW.length]); slowAt = now + 1000; }
         else { pids = [SLOW[si++ % SLOW.length]]; slowAt = now + (SLOW.length > 6 ? 900 : 2500); }
       } else if (MULTI) pids = FAST;
-      else { const extra = FAST.slice(2); pids = ['0C', '0D']; if (extra.length) pids.push(extra[rot++ % extra.length]); }
+      else { const extra = FAST.slice(2), w = extra.length ? [extra[0], ...extra] : []; pids = ['0C', '0D', '0C']; if (w.length) pids.push(w[rot++ % w.length]); }   // RPM twice per cycle, throttle twice as often as load/airflow
       let got;
       const LC = SET.listen && SET.listenCal;
       if (LC && !pids.some(p => SLOW.includes(p))) {
@@ -214,10 +215,13 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
         for (const p in got) { setPid(p, got[p]); repl++; }
         if (vals.length || got['0D']) tick();
       } else {
-        if (MULTI && pids.length > 1) got = parse01(yield cmd('01' + pids.join(''), 2000));
-        else { got = {}; for (const p of pids) Object.assign(got, parse01(yield cmd('01' + p + SUFFIX, 2000))); }
-        for (const p in got) { setPid(p, got[p]); repl++; }
-        if (got['0C'] || got['0D']) tick();
+        if (MULTI && pids.length > 1) { got = parse01(yield cmd('01' + pids.join(''), 2000)); for (const p in got) { setPid(p, got[p]); repl++; } if (got['0C'] || got['0D']) tick(); }
+        else for (const p of pids) {      // one PID per request: update the coach after every RPM reading, not once per cycle
+          const r = parse01(yield cmd('01' + p + SUFFIX, 2000));
+          for (const q in r) { setPid(q, r[q]); repl++; }
+          if (r['0C']) tick();
+          if (queue.length) break;
+        }
       }
       if (now - replT > 3000) { const rps = repl / ((now - replT) / 1000); repl = 0; replT = now; status(`${linkKind} · ${LC ? 'listen · ' : ''}${rps.toFixed(rps < 10 ? 1 : 0)} values/s${vehicle ? ' · ' + vehicle.name : ''}`, 'ok'); }
     }
@@ -261,7 +265,18 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
   api.vehicle = () => vid;
   api.coach = coach;
   api.values = () => ({ ...X });
-  api.endTrip = () => { coach.hillSave(); const info = api.tripInfo(); return info; };
+  // end of drive: summary (score, cost, tips) + this car's recent coolant history for the cold-engine check
+  api.endTrip = () => {
+    coach.hillSave(); const info = api.tripInfo();
+    if (start && vid) {
+      const mins = (clock() - start) / 60000, hk = 'drivehist:' + vid, hist = store?.get ? store.get(hk, []) : [];
+      const car = vehicles.find(v => v.id === vid) || {};
+      info.sum = summarize(coach.TRIP, mins, { lug: coach.profile.lug?.rpm, ect: coach.profile.ect, price: car.price || 0, history: hist });
+      if (mins > 3 && store?.set) store.set(hk, [...hist, { at: start, mins, maxEct: coach.TRIP.maxEct }].slice(-12));
+      info.car = car.name || null;
+    }
+    return info;
+  };
   return api;
 }
 

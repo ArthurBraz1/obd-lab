@@ -6,7 +6,7 @@ import { createSession } from '../core/session.js';
 
 const kv = {};                                     // coach memory (hill map, grade calibration…), saved by the service
 const store = { get: (k, d) => (k in kv ? kv[k] : d), set: (k, v) => { kv[k] = v; } };
-let S = null, G = null, cfg = {}, mode = 'drive';
+let S = null, G = null, cfg = {}, mode = 'drive', lastCue = '';
 
 const J = x => JSON.stringify(x === undefined ? null : x);
 function begin() { G = mode === 'discover' ? S.discover(cfg.discoverSecs || 20) : S.drive(cfg.linkKind || 'Bluetooth'); }
@@ -26,6 +26,9 @@ globalThis.OBD = {
     try { r = kind === 'throw' ? G.throw(new Error(payload)) : G.next(payload); }
     catch (e) { return J({ op: 'error', msg: String((e && e.message) || e) }); }
     if (r.done) return J({ op: 'done', value: r.value });
+    // piggy-back a changed shift prompt so the service can sound/flash it at once (no polling delay)
+    const P = S.coach.C.prompt, key = P ? P.dir + P.to : '';
+    if (key !== lastCue) { lastCue = key; return J({ ...r.value, cue: key || 'clear' }); }
     return J(r.value);
   },
   restart(now, newMode) { S.setNow(now); if (newMode) mode = newMode; begin(); return 'ok'; },

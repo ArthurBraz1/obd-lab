@@ -129,6 +129,7 @@ public class ObdService extends Service implements SensorEventListener, Location
                 while (!stop) {
                     JSONObject o = new JSONObject(op);
                     String kind = o.optString("op");
+                    if (o.has("cue")) { cue(o.optString("cue")); lastState_ = 0; }   // prompt changed: sound, flash and screen update right now
                     String next;
                     if ("cmd".equals(kind)) {
                         String c = o.getString("c");
@@ -180,7 +181,35 @@ public class ObdService extends Service implements SensorEventListener, Location
         }
         link.close();
         finishTrip();
+        // upload finished drives to Google Drive now (if there's signal); otherwise the app does it on its next sync
+        try { int n = new DriveUploader(this).uploadPending(); if (n > 0) for (Listener l : LISTENERS) l.onEvent("{\"type\":\"uploaded\",\"n\":" + n + "}"); } catch (Exception ignored) { }
         stopSelf();
+    }
+
+    /** "Drive saved" notification: distance, km/L, cost, score and the one thing to work on. */
+    private void doneNotice(JSONObject info) {
+        try {
+            JSONObject s = info.optJSONObject("sum");
+            if (s == null) return;
+            StringBuilder t = new StringBuilder();
+            t.append(String.format(Locale.US, "%.1f km", s.optDouble("km", 0)));
+            if (!Double.isNaN(s.optDouble("kml", Double.NaN))) t.append(String.format(Locale.US, " · %.1f km/L", s.optDouble("kml")));
+            if (!Double.isNaN(s.optDouble("cost", Double.NaN))) t.append(String.format(Locale.US, " · R$ %.2f", s.optDouble("cost")));
+            if (s.has("score") && !s.isNull("score")) t.append(" · score ").append(s.optInt("score"));
+            JSONArray tips = s.optJSONArray("tips");
+            String tip = tips != null && tips.length() > 0 ? tips.optString(0) : "";
+            boolean cold = s.optInt("coldStreak", 0) >= 3;
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel("summary") == null)
+                nm.createNotificationChannel(new NotificationChannel("summary", "Drive summaries and car alerts", NotificationManager.IMPORTANCE_DEFAULT));
+            PendingIntent pi = PendingIntent.getActivity(this, 2, new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            nm.notify(cold ? 9 : 8, new NotificationCompat.Builder(this, "summary")
+                    .setSmallIcon(android.R.drawable.stat_notify_more)
+                    .setContentTitle(cold ? "Engine running cold: check the thermostat" : "Drive saved" + (info.optString("car", "").isEmpty() ? "" : " · " + info.optString("car")))
+                    .setContentText(t.toString())
+                    .setStyle(new NotificationCompat.BigTextStyle().bigText(t + (tip.isEmpty() ? "" : "\n" + tip)))
+                    .setContentIntent(pi).setAutoCancel(true).build());
+        } catch (Exception ignored) { }
     }
 
     private static long now() { return SystemClock.elapsedRealtime(); }
@@ -195,23 +224,23 @@ public class ObdService extends Service implements SensorEventListener, Location
                 lastState = st;
                 for (Listener l : LISTENERS) l.onState(st);
                 if (bubble != null) bubble.update(st);
-                cueFromState(st);
             }
         }
         if (t - lastHouse >= 2000) { lastHouse = t; flushOut(); }
     }
 
     /** A new shift prompt → sound (always) and the flood/edge light over other apps (when the app isn't on screen). */
-    private void cueFromState(String st) {
+    private void cue(String key) {
         try {
-            JSONObject o = new JSONObject(st), P = o.optJSONObject("P");
-            String key = P == null ? "" : P.optString("dir") + P.optInt("to");
+            if ("clear".equals(key)) key = "";
             if (key.equals(lastCue)) return;
             lastCue = key;
-            if (P == null) { if (edge != null) edge.clear(); return; }
-            boolean up = "up".equals(P.optString("dir"));
-            if (sound != null) sound.play(prefs(this).getString("sound", "tone"), up, P.optInt("to"));
+            if (key.isEmpty()) { if (edge != null) edge.clear(); return; }
+            boolean up = key.startsWith("up");
+            int to = Integer.parseInt(key.replaceAll("\\D", ""));
+            if (sound != null) sound.play(prefs(this).getString("sound", "tone"), up, to);
             if (edge != null && !appVisible) edge.cue(up);
+            if (bubble != null) bubble.pulse();
         } catch (Exception ignored) { }
     }
 
@@ -259,7 +288,7 @@ public class ObdService extends Service implements SensorEventListener, Location
                     JSONObject o = new JSONObject(info);
                     File f = new File(dir(this, "trips"), tripFile);
                     if (o.optInt("rows") < 25) { f.delete(); }
-                    else writeFile(new File(dir(this, "trips"), tripFile + ".json"), info);
+                    else { writeFile(new File(dir(this, "trips"), tripFile + ".json"), info); doneNotice(o); }
                 }
                 js.close(); js = null;
             }

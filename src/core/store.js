@@ -137,6 +137,15 @@ export class Store {
     await this.local.set(`dirty:log:${vid}:${name}`, 1);
     this.emit({ type: 'log', vid, name });
   }
+  // replace a log's text (a repaired old log): the Drive copy is overwritten at the next sync
+  async replaceLog(vid, name, text, meta = {}) {
+    const m = (await this.local.get(`logmeta:${vid}:${name}`)) || { name, vid, addedAt: now() };
+    await this.local.set(`log:${vid}:${name}`, text);
+    await this.local.set(`logmeta:${vid}:${name}`, { ...m, ...meta, size: text.length, remoteOnly: false });
+    await this.local.set(`dirty:log:${vid}:${name}`, 1); await this.local.set(`replace:log:${vid}:${name}`, 1);
+    this.emit({ type: 'log', vid, name });
+  }
+  async setLogMeta(vid, name, meta) { const m = await this.local.get(`logmeta:${vid}:${name}`); if (m) await this.local.set(`logmeta:${vid}:${name}`, { ...m, ...meta }); }
   async logs(vid) {
     const ks = await this.local.keys(`logmeta:${vid}:`);
     const out = [];
@@ -204,10 +213,14 @@ export class Store {
       for (const k of localMeta) {
         const name = k.slice(`logmeta:${scope}:`.length);
         if (!(await this.local.get(`dirty:log:${scope}:${name}`))) continue;
-        if (!remoteLogs.find(f => f.name === name)) {
+        const rl = remoteLogs.find(f => f.name === name);
+        if (!rl) {
           const id = await R.write(name, lfid, await this.local.get(`log:${scope}:${name}`), 'text/csv');
           const m = await this.local.get(k); await this.local.set(k, { ...m, remoteId: id }); stats.up++;
+        } else if (await this.local.get(`replace:log:${scope}:${name}`)) {
+          await R.write(name, lfid, await this.local.get(`log:${scope}:${name}`), 'text/csv', rl.id); stats.up++;
         }
+        await this.local.del(`replace:log:${scope}:${name}`);
         await this.local.del(`dirty:log:${scope}:${name}`);
         onProgress?.(stats);
       }

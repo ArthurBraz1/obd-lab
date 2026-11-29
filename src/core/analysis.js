@@ -199,7 +199,7 @@ function fixBaro(S){const b=S.signals.baro;if(!b)return;let ok=0;for(let i=0;i<b
 // A warm idle is ~25–40 kPa on any running engine, so a median under 15 kPa means the log needs rescaling.
 function fixMapScale(S){const G=S.grid;S.mapFix=null;if(!G.map||!G.rpm||!G.speed)return;const v=[];
  for(let i=0;i<G.t.length;i++)if(G.speed[i]<1&&G.rpm[i]>500&&G.rpm[i]<1100&&(!G.ect||G.ect[i]>60)&&isFinite(G.map[i]))v.push(G.map[i]);
- if(v.length<10)return;v.sort((a,b)=>a-b);const m=v[v.length>>1];if(!(m>0&&m<15))return;const k=+(30/m).toFixed(2);
+ if(v.length<10)return;v.sort((a,b)=>a-b);const m=v[v.length>>1];if(!(m>0&&m<15))return;const k=+(28/m).toFixed(2);
  for(let i=0;i<G.map.length;i++)G.map[i]*=k;const sg=S.signals.map;if(sg)for(let i=0;i<sg.v.length;i++)sg.v[i]*=k;S.mapFix={k,m}}
 function resample(sig,grid,maxGap,step){const out=new Float64Array(grid.length).fill(NaN),t=sig.t,v=sig.v,n=t.length;if(!n)return out;let j=0;
  for(let i=0;i<grid.length;i++){const g=grid[i];if(g<t[0]){if(t[0]-g<=maxGap/2)out[i]=v[0];continue}if(g>t[n-1]){if(g-t[n-1]<=maxGap/2)out[i]=v[n-1];continue}
@@ -230,7 +230,7 @@ function computeMasks(S){const G=S.grid,n=G.t.length,M={};const mk=()=>new Uint8
 function fuel(S){const G=S.grid,M=S.masks,P=S.profile,n=G.t.length,dt=S.dt,fp=fuelProps(P),F={};const air=G.maf||G.maf_est;
  let rate=null;if(G.fuel_rate){rate=Float64Array.from(G.fuel_rate,(x,i)=>x*P.cal);F.src='Fuel rate reported by the ECU';F.conf='high'}
  else if(air){rate=new Float64Array(n);let cut=0,dec=0;for(let i=0;i<n;i++){if(!M.running[i]||!isFinite(air[i])){rate[i]=0;continue}
-   if(M.decel[i]){dec++;const o=G.o2s1?.[i];if(!isFinite(o)||o<0.3){rate[i]=0;cut++;continue}}
+   if(M.decel[i]){dec++;const o=G.o2s1?.[i];if(isFinite(o)?o<0.3:G.rpm[i]>1400){rate[i]=0;cut++;continue}}   // no front O2 logged: fuel is only cut above ~1400 rpm
    let lam=G.lambda_cmd?.[i];lam=isFinite(lam)&&lam>0.6&&lam<1.4?lam:1;rate[i]=air[i]/(fp.afr*lam)*3600/fp.dens*P.cal}
   F.src=G.maf?'MAF sensor ÷ stoichiometric AFR':'Speed-density estimate (MAP, IAT, rpm, VE '+P.ve+')';F.conf=G.maf?'medium':(P.cal!==1?'medium (calibrated)':'low until calibrated with a fill-up');F.cutShare=dec?cut/dec:null}
  if(G.fuel_rate_app){let a=0;for(let i=0;i<n;i++)if(isFinite(G.fuel_rate_app[i]))a+=G.fuel_rate_app[i]*dt/3600;F.appL=a}

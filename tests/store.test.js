@@ -83,3 +83,20 @@ describe('drives recorded on the phone show up on the computer', () => {
     expect(L[0].remoteOnly).toBe(false);
   });
 });
+
+describe('repairing a log already in Drive', () => {
+  it('replaces the Drive copy and other devices get the corrected text', async () => {
+    const drive = memoryRemote();
+    const phone = new Store({ local: memoryLocal(), remote: drive }), pc = new Store({ local: memoryLocal(), remote: drive });
+    await phone.saveVehicle({ id: 'carA', name: 'Car A' });
+    await phone.addLog('carA', 'trip.csv', 'a,b\n1,2', { km: 3, kml: 90 });
+    await phone.sync();
+    await phone.replaceLog('carA', 'trip.csv', 'a,b\n1,20', { kml: 14, repairV: 1 });
+    const st = await phone.sync();
+    expect(st.up).toBeGreaterThan(0);
+    await pc.sync();
+    expect(await pc.logText('carA', 'trip.csv')).toBe('a,b\n1,20');
+    expect((await pc.logs('carA')).length).toBe(1);                                     // replaced, not duplicated
+    expect((await phone.logs('carA'))[0]).toMatchObject({ kml: 14, km: 3, repairV: 1 });
+  });
+});

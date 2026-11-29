@@ -2,7 +2,8 @@
 import { Store, indexedDbLocal, guessVehicleFromRatios } from '../core/store.js';
 import { driveRemote } from '../drive.js';
 import { getToken } from '../auth.js';
-import { gearSpeeds, GENERIC } from '../core/analysis.js';
+import { gearSpeeds, GENERIC, parseText, makeSession } from '../core/analysis.js';
+import { repairCsv } from '../core/repair.js';
 
 export const store = new Store({ local: indexedDbLocal(), remote: driveRemote() });
 
@@ -69,4 +70,31 @@ export function logStart(name, lastModified, durationS) {
   const d = /(\d{4})-(\d{2})-(\d{2})[ _T-](\d{2})[-:.](\d{2})/.exec(name);
   if (d) return new Date(+d[1], +d[2] - 1, +d[3], +d[4], +d[5]).getTime();
   return lastModified ? lastModified - (durationS || 0) * 1000 : Date.now();
+}
+
+// One pass over the stored drives recorded before a fix (scaled manifold pressure, empty Gear column, baro 0):
+// rewrites the CSV, recomputes km/L for the lists, and marks it to replace the copy in Drive at the next sync.
+// Only drives already on this device; each is checked once. Needs the analysis garage set (setGarage). Returns how many were fixed.
+export const REPAIR_V = 1;
+export async function repairOldLogs() {
+  let fixed = 0;
+  for (const v of await store.vehicles()) {
+    const K = gearSpeeds({ ...JSON.parse(JSON.stringify(GENERIC)), ...v }) || v.kmh1000 || [];
+    for (const m of await store.logs(v.id)) {
+      if ((m.repairV || 0) >= REPAIR_V || m.remoteOnly) continue;
+      try {
+        const text = await store.local.get(`log:${v.id}:${m.name}`); if (text == null) continue;
+        const r = repairCsv(text, { kmh1000: K });
+        if (!r.changed) { await store.setLogMeta(v.id, m.name, { repairV: REPAIR_V }); continue; }
+        const P = parseText(r.text), S = makeSession(m.name.replace(/\.csv$/i, ''), P.format, P.sigs, { vid: v.id }), F = S.fuel || {};
+        const kml = isFinite(F.kml) ? F.kml : null, km = m.km || F.km;
+        const meta = { repairV: REPAIR_V, repaired: r.fixes, kml };
+        if (m.sum) meta.sum = { ...m.sum, kml: kml ?? m.sum.kml, L: kml ? km / kml : m.sum.L, cost: isFinite(F.cost) && F.cost > 0 ? F.cost : m.sum.cost };
+        if (m.summary && kml) meta.summary = { ...m.summary, L: km / kml };
+        if (meta.sum?.cost != null) meta.cost = meta.sum.cost;
+        await store.replaceLog(v.id, m.name, r.text, meta); fixed++;
+      } catch (e) { console.warn('repair', m.name, e); }
+    }
+  }
+  return fixed;
 }

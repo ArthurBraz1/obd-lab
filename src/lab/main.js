@@ -6,7 +6,7 @@ import '@fontsource/barlow/600.css';
 import '@fontsource/barlow/700.css';
 import '@fontsource/barlow-condensed/700.css';
 import * as A from '../core/analysis.js';
-import { store, loadGarage, saveVehicleSoon, importVehicleFile, saveLog, saveLogSettings, logSettings, guessCar, logStart, connectDrive, syncNow, isConnected, isSyncing } from './store-glue.js';
+import { store, loadGarage, saveVehicleSoon, importVehicleFile, repairOldLogs, saveLog, saveLogSettings, logSettings, guessCar, logStart, connectDrive, syncNow, isConnected, isSyncing } from './store-glue.js';
 import { mountExtras, renderExtras, EXTRA_TABS } from './extras.js';
 import { captureGraphs, buildPdf } from './graphpack.js';
 import { initI18n, LANG } from '../i18n/i18n.js';
@@ -362,6 +362,7 @@ async function saveCloud(){const b=$('#saveCloud'),db=$('#driveBtn');b.disabled=
   const fresh=[];for(const vid of Object.keys(GAR)){if(vid==='demo')continue;for(const m of await store.logs(vid))if(m.remoteOnly&&!SESS.some(x=>x.vid===vid&&x.storeName===m.name))fresh.push([vid,m.name,logStart(m.name,m.addedAt,0)])}
   fresh.sort((a,b)=>b[2]-a[2]);let n=0,last=null;db.textContent='Opening new drives…';
   for(const [vid,name] of fresh.slice(0,6)){try{last=await openStoredLog(vid,name,true);n++}catch(e){console.warn(e)}}
+  try{if(await repairOldLogs())await syncNow()}catch(e){console.warn(e)}
   if(n){SESS=SESS.filter(x=>!x.synthetic);cur=SESS.reduce((a,x)=>!a||x.created>a.created?x:a,null)||last;syncSess();SEL=[];RANGE=null;renderAll();location.hash='overview';toast(`Synced · opened ${n} new drive${n>1?'s':''}: ${cur.name} is on screen.${fresh.length>6?` ${fresh.length-6} older ones are in Logs.`:''}`)}
   else toast(`Synced with Google Drive · ${st.up} sent, ${st.down} received · no new drives`);
   await syncReport(st)}
@@ -521,7 +522,7 @@ mountExtras({$, $$, toast, save, esc, fmt, A, store, getGAR:()=>GAR, getSESS:()=
 
 /* ---------- theme changes & start ---------- */
 const reth=()=>{if(cur)renderCurrentTab()};new MutationObserver(reth).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});matchMedia('(prefers-color-scheme: dark)').addEventListener('change',reth);
-(async()=>{await refreshGarage();
+(async()=>{await refreshGarage();try{const n=await repairOldLogs();if(n)setTimeout(()=>toast(`Corrected ${n} earlier drive${n>1?'s':''} recorded before a fix; Drive gets the corrected copies at the next sync.`),800)}catch(e){console.warn(e)}
  if(!Object.keys(GAR).length){Object.assign(GAR,{demo:{...clone(GENERIC),id:'demo',name:'Sample car (demo data)',gears:[3.5,2.0,1.35,1.0,0.8],final:4.2,tyre:'175/65 R14'}});A.setGarage(GAR);showSetup(true)}
  try{cur=demo();SESS=[cur];syncSess()}catch(e){console.error(e);$('#hHead').textContent='Could not build the sample log: '+e.message}
  renderAll();showTab(location.hash.slice(1)||'overview');

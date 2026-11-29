@@ -13,7 +13,7 @@ import { createSimLink } from '../core/sim.js';
 import { createCoach, normalizeProfile, validProfile, memoryStore } from '../core/coach.js';
 import { parseLog, replaySteps } from '../core/replay.js';
 import { webConnect, pickSerial, pickBle, webKind } from './weblink.js';
-import { store, connectDrive, syncNow, isConnected, importVehicleFile } from '../lab/store-glue.js';
+import { store, connectDrive, syncNow, isConnected, importVehicleFile, repairOldLogs } from '../lab/store-glue.js';
 import { gearSpeeds, GENERIC, parseText, makeSession, setGarage } from '../core/analysis.js';
 import { rememberIdentity } from '../core/store.js';
 import { describeDtc } from '../core/dtc.js';
@@ -639,6 +639,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
     await Obd.addListener('event', e => { if (!REPLAY && !WEB) handleEvent(e); });
     await importNativeTrips();
   }
+  // drives recorded before a fix (e.g. manifold pressure in scaled units): corrected once, Drive copies replaced at the sync below
+  try { const n = await repairOldLogs(); if (n) { toast(`Corrected ${n} earlier drive${n > 1 ? 's' : ''} (readings recorded before the fix).`); renderHome(); } } catch (e) { console.warn(e); }
   if (isConnected()) { syncSafe().then(async () => { await loadCars(); await pushConfig(); renderHome(); }); }
   await adapterUi(); renderHome(); checkUpdate();
   const ready = await renderSetup();
@@ -656,4 +658,4 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 // hooks for automated tests
 window.__phone = { renderDrive, openSummary, startDrive, endDrive, get CARS() { return CARS; } };
 // test hook for the automated UI checks (only with ?qa in the address)
-if (/[?&]qa\b/.test(location.search)) window.__qa = { handleEvent, openSummary, renderDrive, LS, cars: () => CARS };
+if (/[?&]qa\b/.test(location.search)) window.__qa = { handleEvent, openSummary, renderDrive, LS, store, cars: () => CARS };

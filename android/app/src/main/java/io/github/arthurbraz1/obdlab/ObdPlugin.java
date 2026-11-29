@@ -32,6 +32,7 @@ import java.util.Arrays;
         @Permission(alias = "bluetooth", strings = { Manifest.permission.BLUETOOTH_CONNECT }),
         @Permission(alias = "location", strings = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }),
         @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS }),
+        @Permission(alias = "backgroundLocation", strings = { Manifest.permission.ACCESS_BACKGROUND_LOCATION }),
 })
 public class ObdPlugin extends Plugin {
     private final ObdService.Listener listener = new ObdService.Listener() {
@@ -65,6 +66,8 @@ public class ObdPlugin extends Plugin {
         r.put("overlay", BubbleOverlay.allowed(ctx()));
         r.put("bubble", ObdService.prefs(ctx()).getBoolean("bubble", false));
         r.put("samsung", "samsung".equalsIgnoreCase(Build.MANUFACTURER));
+        r.put("triggerDevice", ObdService.prefs(ctx()).getString("triggerDevice", null));
+        r.put("triggerCharging", ObdService.prefs(ctx()).getBoolean("triggerCharging", false));
         r.put("sdk", Build.VERSION.SDK_INT);
         call.resolve(r);
     }
@@ -211,6 +214,12 @@ public class ObdPlugin extends Plugin {
     @PluginMethod
     public void requestOverlay(PluginCall call) {
         ctx().startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx().getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setAutoStart(PluginCall call) {
+        ObdService.prefs(ctx()).edit().putString("triggerDevice", call.getString("device")).putBoolean("triggerCharging", call.getBoolean("charging", false)).apply();
         call.resolve();
     }
 

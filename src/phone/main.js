@@ -12,6 +12,8 @@ import { store, connectDrive, syncNow, isConnected } from '../lab/store-glue.js'
 import { gearSpeeds, GENERIC, parseText, makeSession, setGarage } from '../core/analysis.js';
 import { rememberIdentity } from '../core/store.js';
 import { describeDtc } from '../core/dtc.js';
+import { routeTrace, routeId } from '../core/features.js';
+import { variantFor } from '../core/learning.js';
 
 const NATIVE = Capacitor.isNativePlatform();
 const Obd = registerPlugin('Obd');
@@ -33,7 +35,8 @@ async function loadCars() {
     const full = { ...JSON.parse(JSON.stringify(GENERIC)), ...v }; G[v.id] = full;
     const kmh1000 = gearSpeeds(full) || v.kmh1000 || [];
     const coach = await store.getDoc(v.id, 'coach'), learning = await store.getDoc(v.id, 'learning');
-    CARS.push({ id: v.id, name: v.name, identity: v.identity || { vins: [], fingerprints: [] }, kmh1000, cc: v.cc, ve: v.ve, coach: coach && validProfile({ ...coach, kmh1000: coach.kmh1000 || kmh1000 }) ? { ...coach, kmh1000: coach.kmh1000 || kmh1000 } : null, learning: learning || {} });
+    const exps = (await store.items(v.id, 'experiments')).filter(e => !e.done);
+    CARS.push({ exps, id: v.id, name: v.name, identity: v.identity || { vins: [], fingerprints: [] }, kmh1000, cc: v.cc, ve: v.ve, coach: coach && validProfile({ ...coach, kmh1000: coach.kmh1000 || kmh1000 }) ? { ...coach, kmh1000: coach.kmh1000 || kmh1000 } : null, learning: learning || {} });
   }
   setGarage(G);
   if (!CARS.find(c => c.id === CURVID)) CURVID = CARS[0]?.id || null;
@@ -45,8 +48,11 @@ function profileOf(vid) {
   const p = c.coach || { type: 'obd-coach-profile', v: 1, kmh1000: c.kmh1000 };
   return normalizeProfile({ ...p, vehicle: c.name });
 }
+// A/B experiment: each drive uses the next variant's shift floors (runs on the experiment's route are counted)
+function experimentFor(c) { const e = c.exps?.[0]; if (!e) return null; const v = variantFor(e, (e.runs || []).length + (LS.get('expTick.' + e.id, 0))); return { id: e.id, variant: v.name, floor: v.floor }; }
+function withVariant(c) { const x = experimentFor(c); if (!x || !c.coach && !c.kmh1000) return c.coach; const base = c.coach || { type: 'obd-coach-profile', v: 1, kmh1000: c.kmh1000 }; return { ...base, floor: { ...(base.floor || {}), ...x.floor }, experiment: x }; }
 const sessionConfig = () => ({
-  vehicles: CARS.map(c => ({ id: c.id, name: c.name, identity: c.identity, kmh1000: c.kmh1000, cc: c.cc, ve: c.ve, coach: c.coach })),
+  vehicles: CARS.map(c => ({ id: c.id, name: c.name, identity: c.identity, kmh1000: c.kmh1000, cc: c.cc, ve: c.ve, coach: withVariant(c) })),
   learned: Object.fromEntries(CARS.map(c => [c.id, c.learning || {}])),
   settings: { listen: !!SET.listen, listenCal: LS.get('listen', null), gps: SET.gps },
 });
@@ -225,6 +231,13 @@ async function finishNativeDrive() {
 async function saveTrip(vid, file, text, info) {
   const P = parseText(text), S = makeSession(file.replace(/\.csv$/, ''), P.format, P.sigs, { vid });
   await store.addLog(vid, file, text, { start: info.start, durationMin: S.duration / 60, km: info.km, kml: info.L > 0.01 ? info.km / info.L : null, source: 'phone' });
+  const car = CARS.find(c => c.id === vid), x = car && experimentFor(car);
+  if (x) {
+    LS.set('expTick.' + x.id, LS.get('expTick.' + x.id, 0) + 1);
+    const tr = routeTrace(S), e = car.exps[0];
+    if (tr && routeId(tr) === e.route && isFinite(tr.kml)) { await store.addItem(vid, 'experiments', { ...e, runs: [...(e.runs || []), { variant: x.variant, km: tr.km, kml: tr.kml, at: info.start }] }); toast(`Experiment run recorded: variant ${x.variant}, ${fmt(tr.kml, 1)} km/L.`); }
+    await loadCars(); await pushConfig();
+  }
   syncSafe();
 }
 // finished drives recorded by the background service → per-car logs (then uploaded)
@@ -371,9 +384,10 @@ function renderHome() {
   $('#carPill').textContent = car ? car.name : CARS.length ? 'car chosen automatically' : 'no car yet';
   $('#sheetCar').textContent = car ? car.name : 'demo';
   renderSheet($('#sheet')); renderTrips(); renderCodes(); lsInfo();
+  const x = car && experimentFor(car); $('#liveNote').hidden = !x; if (x) $('#liveNote').textContent = `A/B experiment running: the next drive uses variant ${x.variant} (gentle upshift floor ${x.floor.light} rpm).`;
 }
 async function adapterUi() {
-  $('#nativeAdapter').hidden = !NATIVE; $('#webAdapter').hidden = NATIVE; $('#rowBubble').hidden = !NATIVE;
+  $('#nativeAdapter').hidden = !NATIVE; $('#webAdapter').hidden = NATIVE; $('#rowBubble').hidden = !NATIVE; $('#rowTrig').hidden = !NATIVE;
   if (NATIVE) {
     const s = await Obd.status(); $('#setBubble').checked = s.bubble && s.overlay;
     let list = [];
@@ -381,6 +395,8 @@ async function adapterUi() {
     const sel = $('#adapterSel');
     sel.innerHTML = list.length ? list.sort((a, b) => b.likelyObd - a.likelyObd).map(d => `<option value="${esc(d.address)}"${d.address === s.adapter ? ' selected' : ''}>${esc(d.name || d.address)}${d.likelyObd ? ' · OBD' : ''}</option>`).join('') : '<option value="">(pair the adapter in Bluetooth settings)</option>';
     if (list.length && !s.adapter) { const d = list[0]; await Obd.setAdapter({ address: d.address, name: d.name }); }
+    $('#trigDev').innerHTML = '<option value="">(off)</option>' + list.filter(d => !d.likelyObd).map(d => `<option value="${esc(d.address)}"${d.address === s.triggerDevice ? ' selected' : ''}>${esc(d.name || d.address)}</option>`).join('');
+    $('#trigChg').checked = !!s.triggerCharging;
     $('#adapterNote').textContent = 'Pair the ELM327 in Android\'s Bluetooth settings first and close Torque. The drive keeps running with the screen off or in another app; stop it here or from the notification.';
   } else {
     const k = webKind();
@@ -391,6 +407,8 @@ async function adapterUi() {
 }
 $('#adapterSel').onchange = async e => { const o = e.target.selectedOptions[0]; if (o?.value) await Obd.setAdapter({ address: o.value, name: o.textContent }); };
 $('#btnRefreshDev').onclick = adapterUi;
+const saveTrig = async () => { await Obd.setAutoStart({ device: $('#trigDev').value || null, charging: $('#trigChg').checked }); toast($('#trigDev').value || $('#trigChg').checked ? 'Auto-start on: the drive starts and stops by itself (needs battery “Unrestricted”).' : 'Auto-start off.'); };
+$('#trigDev').onchange = saveTrig; $('#trigChg').onchange = saveTrig;
 $('#btnStart').onclick = () => { if (NATIVE) startDrive('native'); else { const k = webKind(); if (!k) { toast('Choose your adapter first (classic BT or BLE).'); return; } startDrive(k); } };
 $('#btnPickSerial').onclick = async () => { try { await pickSerial(); adapterUi(); startDrive('serial'); } catch (e) { toast(e.name === 'NotFoundError' ? 'No adapter chosen.' : e.message); } };
 $('#btnPickBle').onclick = async () => { try { await pickBle(); adapterUi(); startDrive('ble'); } catch (e) { toast(e.name === 'NotFoundError' ? 'No adapter chosen.' : e.message); } };
@@ -406,11 +424,12 @@ async function renderSetup() {
     ['battery', 'Let it run in the background', 'Battery → Unrestricted, so Android doesn\'t stop the recording with the screen off.', s.batteryUnrestricted],
     ...(s.samsung ? [['samsung', 'Samsung: add to “Never sleeping apps”', 'Battery → Background usage limits → Never sleeping apps → add OBD Lab. (Samsung puts apps to sleep even when unrestricted.)', LS.get('samsungDone', false)]] : []),
     ['overlay', 'Floating coach over Waze / Maps (optional)', 'Allow “display over other apps”.', s.overlay],
+    ['bgloc', 'GPS on drives that start by themselves (optional)', 'Location → “Allow all the time”, so auto-started drives also record the route and road grade.', p.backgroundLocation === 'granted'],
     ['adapter', 'Choose the OBD adapter', s.adapterName ? 'Using ' + s.adapterName : 'Pair it in Bluetooth settings first.', !!s.adapter],
     ['drive', 'Connect Google Drive', 'Your cars and logs sync with the computer through your own Drive.', isConnected() || CARS.length > 0],
   ] : [['drive', 'Connect Google Drive', 'Your cars and logs sync with the computer through your own Drive.', isConnected() || CARS.length > 0]];
   $('#setupList').innerHTML = items.map(([k, t, d, ok]) => `<div class="chk"><span class="${ok ? 'okm' : 'nom'}">${ok ? '✓' : '•'}</span><div class="grow"><b>${t}</b><div class="small muted">${d}</div></div>${ok && k !== 'samsung' ? '' : `<button class="small" data-k="${k}">${ok ? 'Again' : 'Do it'}</button>`}</div>`).join('');
-  return items.every(i => i[3] || i[0] === 'overlay');
+  return items.every(i => i[3] || i[0] === 'overlay' || i[0] === 'bgloc');
 }
 $('#setupList').onclick = async e => {
   const b = e.target.closest('button[data-k]'); if (!b) return; const k = b.dataset.k;
@@ -419,6 +438,7 @@ $('#setupList').onclick = async e => {
     if (k === 'battery') await Obd.requestBatteryUnrestricted();
     if (k === 'samsung') { await Obd.openSamsungBattery(); LS.set('samsungDone', true); }
     if (k === 'overlay') await Obd.requestOverlay();
+    if (k === 'bgloc') await Obd.requestPermissions({ permissions: ['backgroundLocation'] });
     if (k === 'adapter') { await adapterUi(); show('home'); $('#adapterSel').focus(); return; }
     if (k === 'drive') { await connectDrive(true); await syncNow(); await loadCars(); await pushConfig(); }
   } catch (err) { toast(err.message || String(err)); }

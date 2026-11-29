@@ -65,6 +65,9 @@ public class ObdService extends Service implements SensorEventListener, Location
     private float[] acc = new float[3];
     private int accN = 0;
     private BubbleOverlay bubble;
+    private boolean autoStarted = false;
+    private long startedAt = 0, lastData = 0;
+    private boolean hadData = false;
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("obdlab", MODE_PRIVATE); }
     static File dir(Context c, String name) { File d = new File(c.getFilesDir(), name); d.mkdirs(); return d; }
@@ -75,7 +78,8 @@ public class ObdService extends Service implements SensorEventListener, Location
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? ACTION_START : String.valueOf(intent.getAction());
         if (ACTION_STOP.equals(action)) { shutdown(); return START_NOT_STICKY; }
-        startInForeground("Connecting to the adapter…");
+        autoStarted = intent != null && intent.getBooleanExtra("auto", false);
+        startInForeground(autoStarted ? "Car detected · looking for the OBD adapter…" : "Connecting to the adapter…");
         if (!running) begin(ACTION_DISCOVER.equals(action) ? "discover" : "drive");
         return START_STICKY;
     }
@@ -106,6 +110,7 @@ public class ObdService extends Service implements SensorEventListener, Location
         } catch (Exception e) { status("Engine failed to start: " + e.getMessage(), true); stopSelf(); return; }
 
         int fails = 0;
+        startedAt = now();
         while (!stop) {
             link = new ElmLink();
             try {
@@ -122,6 +127,7 @@ public class ObdService extends Service implements SensorEventListener, Location
                         try {
                             link.write(c + "\r");
                             String r = link.readUntilPrompt(o.optLong("ms", 2500)).replace("SEARCHING...", "").trim();
+                            if (c.startsWith("01") && r.contains("41")) { lastData = now(); hadData = true; }
                             next = js.eval("OBD.step(" + now() + ",'next'," + ObdEngine.q(r) + ")");
                         } catch (java.io.IOException e) {
                             if (!"timeout".equals(e.getMessage())) throw e;
@@ -146,6 +152,8 @@ public class ObdService extends Service implements SensorEventListener, Location
                     if (next == null) throw new Exception("engine error");
                     op = next;
                     housekeeping();
+                    // the car was switched off (adapter still powered, ECU silent): end the drive after 4 minutes
+                    if (hadData && now() - lastData > 240000) { stop = true; break; }
                 }
             } catch (Exception e) {
                 if (stop) break;
@@ -154,6 +162,10 @@ public class ObdService extends Service implements SensorEventListener, Location
                 link.close();
                 flushOut();
                 if ("discover".equals(mode)) break;
+                // auto-started and the adapter never answered: the car isn't here → stop quietly
+                if (autoStarted && !hadData && now() - startedAt > 180000) break;
+                // the car was switched off: no data for 4 minutes after driving → end the drive
+                if (hadData && now() - lastData > 240000) break;
                 try { Thread.sleep(Math.min(8000, 1000L * fails)); } catch (InterruptedException ie) { break; }
                 js.eval("OBD.restart(" + now() + ")");
             }
@@ -262,7 +274,8 @@ public class ObdService extends Service implements SensorEventListener, Location
         if (Build.VERSION.SDK_INT >= 29) {
             type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
             if (has(Manifest.permission.ACCESS_FINE_LOCATION)) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
-            startForeground(NID, n, type);
+            try { startForeground(NID, n, type); }
+            catch (Exception e) { startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE); }
         } else startForeground(NID, n);
     }
 

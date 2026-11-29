@@ -138,6 +138,10 @@ a{color:var(--acc)}
   <label class="row small"><span class="grow">Record GPS position with each drive</span><input type="checkbox" id="setGps" style="width:auto" checked></label>
   <label class="row small"><span class="grow">Short beep with each prompt</span><input type="checkbox" id="setBeep" style="width:auto"></label>
   <label class="row small"><span class="grow">Connect and start recording as soon as the app opens</span><input type="checkbox" id="setAuto" style="width:auto"></label>
+  <div id="rowTrig" class="stack">
+   <label class="small">Start a drive by itself when the phone connects to (the car's own Bluetooth: stereo / multimedia)<select id="trigDev"></select></label>
+   <label class="row small"><span class="grow">… or when the phone starts charging</span><input type="checkbox" id="trigChg" style="width:auto"></label>
+  </div>
   <label class="row small" id="rowBubble"><span class="grow">Floating coach over Waze / Google Maps</span><input type="checkbox" id="setBubble" style="width:auto"></label>
   <p class="small muted" style="margin:0">Tip: with auto-start on, a Samsung <i>Modes and Routines</i> routine such as “when charging starts in the car → open OBD Lab” makes it fully hands-free.</p>
   <button class="ghost small" id="btnSetup">Permissions &amp; battery setup</button>

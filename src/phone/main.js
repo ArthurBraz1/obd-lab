@@ -8,7 +8,7 @@ import { createSimLink } from '../core/sim.js';
 import { createCoach, normalizeProfile, validProfile, memoryStore } from '../core/coach.js';
 import { parseLog, replaySteps } from '../core/replay.js';
 import { webConnect, pickSerial, pickBle, webKind } from './weblink.js';
-import { store, connectDrive, syncNow, isConnected } from '../lab/store-glue.js';
+import { store, connectDrive, syncNow, isConnected, importVehicleFile } from '../lab/store-glue.js';
 import { gearSpeeds, GENERIC, parseText, makeSession, setGarage } from '../core/analysis.js';
 import { rememberIdentity } from '../core/store.js';
 import { describeDtc } from '../core/dtc.js';
@@ -447,7 +447,8 @@ async function renderSetup() {
     ['overlay', 'Floating coach over Waze / Maps (optional)', 'Allow “display over other apps”.', s.overlay],
     ['bgloc', 'GPS on drives that start by themselves (optional)', 'Location → “Allow all the time”, so auto-started drives also record the route and road grade.', p.backgroundLocation === 'granted'],
     ['adapter', 'Choose the OBD adapter', s.adapterName ? 'Using ' + s.adapterName : 'Pair it in Bluetooth settings first.', !!s.adapter],
-    ['drive', 'Connect Google Drive', 'Your cars and logs sync with the computer through your own Drive.', isConnected() || CARS.length > 0],
+    ['drive', 'Connect Google Drive', 'Your cars and logs sync with the computer through your own Drive.', isConnected()],
+    ['cars', 'Your cars', CARS.length ? CARS.map(c => c.name).join(' · ') : 'Import the car profile file below, or sync with Drive after importing it on the computer.', CARS.length > 0],
   ] : [['drive', 'Connect Google Drive', 'Your cars and logs sync with the computer through your own Drive.', isConnected() || CARS.length > 0]];
   $('#setupList').innerHTML = items.map(([k, t, d, ok]) => `<div class="chk"><span class="${ok ? 'okm' : 'nom'}">${ok ? '✓' : '•'}</span><div class="grow"><b>${t}</b><div class="small muted">${d}</div></div>${ok && k !== 'samsung' ? '' : `<button class="small" data-k="${k}">${ok ? 'Again' : 'Do it'}</button>`}</div>`).join('');
   return items.every(i => i[3] || i[0] === 'overlay' || i[0] === 'bgloc');
@@ -465,6 +466,12 @@ $('#setupList').onclick = async e => {
   } catch (err) { toast(err.message || String(err)); }
   setTimeout(renderSetup, 600);
 };
+async function importCars(e) {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { const added = await importVehicleFile(await f.text()); await loadCars(); await pushConfig(); renderHome(); renderSetup(); toast('Added ' + added.map(v => v.name).join(', ') + (isConnected() ? '' : ' · connect Google Drive to sync them')); if (isConnected()) syncSafe(); }
+  catch (err) { toast('Not a car profile file: ' + (err.message || err)); }
+}
+$('#carFile').onchange = importCars; $('#carFile2').onchange = importCars;
 $('#btnSetup').onclick = async () => { await renderSetup(); show('setup'); };
 $('#btnSetupDone').onclick = async () => { LS.set('setupSeen', true); await adapterUi(); renderHome(); show('home'); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#setup').hidden) renderSetup(); });

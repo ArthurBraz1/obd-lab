@@ -93,6 +93,7 @@ a{color:var(--acc)}
  <div class="row"><h1 class="grow">Set up OBD Lab</h1><button class="ghost small" id="btnSetupDone">Done</button></div>
  <p class="small muted">So it can record and coach with the screen off or with Waze/Maps in front, the phone has to let it run. Tap each item once.</p>
  <div class="card" id="setupList"></div>
+ <label class="ghost small" style="display:block;text-align:center;background:var(--card2);border-radius:10px;padding:12px;font-weight:650">Import car profile file (.json)<input type="file" id="carFile2" accept=".json,application/json" hidden></label>
  <p class="small muted">You can come back here from Settings.</p>
 </section>
 <section class="screen" id="home" hidden>
@@ -146,6 +147,7 @@ a{color:var(--acc)}
   <label class="row small" id="rowBubble"><span class="grow">Floating coach over Waze / Google Maps</span><input type="checkbox" id="setBubble" style="width:auto"></label>
   <p class="small muted" style="margin:0">Tip: with auto-start on, a Samsung <i>Modes and Routines</i> routine such as “when charging starts in the car → open OBD Lab” makes it fully hands-free.</p>
   <button class="ghost small" id="btnSetup">Permissions &amp; battery setup</button>
+  <label class="ghost small" style="display:block;text-align:center;background:var(--card2);border-radius:10px;padding:10px;font-weight:650">Import car profile file (.json)<input type="file" id="carFile" accept=".json,application/json" hidden></label>
   <button class="ghost small" id="btnDemo">Try a demo drive (simulated car)</button>
   <label class="ghost small" style="display:block;text-align:center;background:var(--card2);border-radius:10px;padding:10px;font-weight:650">Replay a recorded log (Torque or OBD Lab CSV)<input type="file" id="replayFile" accept=".csv,text/csv,text/plain" hidden></label>
   <label class="row small"><span class="grow">Replay speed</span><select id="replaySpeed" style="width:auto"><option value="1">1× (real time)</option><option value="5" selected>5×</option><option value="20">20×</option></select></label>

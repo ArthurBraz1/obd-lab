@@ -11,7 +11,7 @@ const has = fs.existsSync(DIR + 'vehicles.json');
   const veh = has ? JSON.parse(fs.readFileSync(DIR + 'vehicles.json', 'utf8')) : {};
   A.setGarage(JSON.parse(JSON.stringify(veh)));
   const logs = ['log1.csv', 'log5_set.csv', 'log6_repeat.csv', 'log3_carscanner.csv'];
-  const S = has ? logs.map(l => { const P = A.parseText(fs.readFileSync(DIR + l, 'utf8')); return A.makeSession(l, P.format, P.sigs, { vid: 'onix18' }); }) : [];
+  const S = has ? logs.map(l => { const P = A.parseText(fs.readFileSync(DIR + l, 'utf8')); return A.makeSession(l, P.format, P.sigs, { vid: process.env.OBD_TEST_VID || Object.keys(veh).at(-1) }); }) : [];
   A.setSessions(S);
   it('health trends', () => { const h = Lr.healthTrends(S); expect(h.rows.length).toBe(4); console.log(JSON.stringify(h.rows.map(r => ({ n: r.name, ltft: r.ltft?.toFixed?.(1), wm: r.warmupMin?.toFixed?.(1), ect: r.maxEct, o2: r.o2SwitchPerMin?.toFixed?.(1), kml: r.kml?.toFixed?.(1) })))); });
   it('self-tune', () => { const r = Lr.selfTune(S, { floor: { light: 1500, med: 1800, heavy: 2300 } }); console.log(JSON.stringify(r.changes), JSON.stringify(r.profile.floor)); expect(r.profile.floor.light).toBeGreaterThanOrEqual(1200); });

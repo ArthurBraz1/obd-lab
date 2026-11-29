@@ -461,6 +461,7 @@ $('#setupList').onclick = async e => {
     if (k === 'samsung') { await Obd.openSamsungBattery(); LS.set('samsungDone', true); }
     if (k === 'overlay') await Obd.requestOverlay();
     if (k === 'bgloc') await Obd.requestPermissions({ permissions: ['backgroundLocation'] });
+    if (k === 'cars') { $('#carFile2').click(); return; }
     if (k === 'adapter') { await adapterUi(); show('home'); $('#adapterSel').focus(); return; }
     if (k === 'drive') { await connectDrive(true); await syncNow(); await loadCars(); await pushConfig(); }
   } catch (err) { toast(err.message || String(err)); }

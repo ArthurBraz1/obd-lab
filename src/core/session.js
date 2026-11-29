@@ -245,6 +245,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
     return best;
   };
 
+  api.discover = function* discover(secs = 20) { status('initialising…', 'warn'); yield* initElm(); status('listening…', 'ok'); return yield* api.discoverRpm(secs); };
   api.state = () => lastO;
   api.drainEvents = () => events.splice(0, events.length);
   api.drainCsv = () => { const s = csvOut; csvOut = ''; return s; };

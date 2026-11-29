@@ -113,6 +113,7 @@ async function learn(vid, el) {
   X.A.setSessions(X.getSESS());
   const eco = F.learnEcoBand(vid), coast = F.learnCoastDecel(S), runs = F.bestRuns(S), tyres = F.tyreCheck(S), idleB = F.learnIdleBaseline(S);
   const exps = await X.store.items(vid, 'experiments');
+  if (S.length) X.store.putDoc(vid, 'learning', { stops: F.learnStops(S), coastDecel: coast, ecoBand: eco, idleBaseline: idleB, bestRuns: runs, from: S.length, at: Date.now() }).catch(e => console.warn(e));
   const f = (v, d = 1) => X.fmt(v, d);
   el.innerHTML = `<p class="note">Learned from the ${S.length} open log${S.length === 1 ? '' : 's'} of this car. ${allBtn('learn', vid)}</p>
    <div class="grid2" style="align-items:start">

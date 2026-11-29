@@ -9,7 +9,7 @@ const store = { get: (k, d) => (k in kv ? kv[k] : d), set: (k, v) => { kv[k] = v
 let S = null, G = null, cfg = {}, mode = 'drive';
 
 const J = x => JSON.stringify(x === undefined ? null : x);
-function begin() { G = mode === 'discover' ? S.discoverRpm(cfg.discoverSecs || 12) : S.drive(cfg.linkKind || 'Bluetooth'); }
+function begin() { G = mode === 'discover' ? S.discover(cfg.discoverSecs || 20) : S.drive(cfg.linkKind || 'Bluetooth'); }
 
 globalThis.OBD = {
   create(cfgJson, storeJson) {

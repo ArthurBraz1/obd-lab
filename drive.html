@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0d11">
+<title>OBD Lab · Drive</title>
+<style>
+:root{--bg:#0b0d11;--card:#151922;--card2:#1c212c;--fg:#eef0f5;--mut:#8a93a6;--up:#33d17a;--down:#ffb020;--bad:#ff5c5c;--acc:#5aa9ff;--band:#1f6f45;--low:#6b4a10}
+body.night{--fg:#e9d9c4;--mut:#8b7d6b;--up:#7fbf5f;--down:#d98a2b;--acc:#c98a4b}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overscroll-behavior:none}
+button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:16px;background:var(--acc);color:#07121f;cursor:pointer}
+button.ghost{background:var(--card2);color:var(--fg)}
+button.small{padding:10px 14px;border-radius:10px;font-size:14px}
+button:disabled{opacity:.4}
+input,textarea,select{font:inherit;background:#0f1218;color:var(--fg);border:1px solid #2a3140;border-radius:10px;padding:10px;width:100%}
+h1{font-size:22px;margin:0}h2{font-size:18px;margin:18px 0 8px}
+.muted{color:var(--mut)}.small{font-size:13px}
+[hidden]{display:none!important}
+.screen{position:fixed;inset:0;overflow:auto;padding:max(14px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
+.card{background:var(--card);border-radius:16px;padding:14px;margin:12px 0}
+.stack>*+*{margin-top:10px}
+.row{display:flex;gap:10px;align-items:center}.row>.grow{flex:1}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:6px 4px;text-align:right;border-bottom:1px solid #232937}th:first-child,td:first-child{text-align:left}
+.pill{display:inline-block;padding:3px 9px;border-radius:99px;background:var(--card2);font-size:12px;color:var(--mut)}
+.pill.ok{color:var(--up)}.pill.bad{color:var(--bad)}.pill.warn{color:var(--down)}
+
+/* ---------- drive screen ---------- */
+#drive{padding:0;overflow:hidden;display:grid;grid-template-rows:auto 1fr auto;transition:box-shadow .25s}
+#drive.glow-up{box-shadow:inset 0 0 0 10px var(--up),inset 0 0 60px 10px color-mix(in srgb,var(--up) 45%,transparent)}
+#drive.glow-down{box-shadow:inset 0 0 0 10px var(--down),inset 0 0 60px 10px color-mix(in srgb,var(--down) 45%,transparent)}
+.rpmwrap{padding:max(12px,env(safe-area-inset-top)) 16px 0}
+.rpmbar{position:relative;height:34px;border-radius:10px;background:#1a1f29;overflow:hidden}
+.rpmbar .low,.rpmbar .band{position:absolute;top:0;bottom:0}
+.rpmbar .low{background:var(--low)}.rpmbar .band{background:var(--band)}
+.rpmbar .needle{position:absolute;top:-2px;bottom:-2px;width:6px;margin-left:-3px;border-radius:3px;background:var(--fg)}
+.rpmlab{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-top:3px;font-variant-numeric:tabular-nums}
+.center{display:flex;align-items:center;justify-content:center;gap:4vmin;min-height:0}
+.gearbox{position:relative;text-align:center;line-height:.9}
+#gear{font-size:min(48vh,62vw);font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.04em}
+#gear.none{color:#3a4252}
+.arrow{font-size:min(16vh,20vw);font-weight:900;line-height:1;height:min(16vh,20vw);visibility:hidden}
+.arrow.on{visibility:visible}
+#aUp{color:var(--up)}#aDown{color:var(--down)}
+.arrow small{font-size:.45em;vertical-align:middle;margin-left:.1em}
+.badges{display:flex;flex-direction:column;gap:10px;align-items:stretch;min-width:28vmin}
+.badge{border-radius:14px;padding:10px 12px;text-align:center;font-weight:800;font-size:min(4.2vh,5vw);visibility:hidden}
+.badge.on{visibility:visible}
+#bCut{background:color-mix(in srgb,var(--up) 22%,transparent);color:var(--up)}
+#bNeutral{background:color-mix(in srgb,var(--down) 22%,transparent);color:var(--down)}
+#bLug{background:color-mix(in srgb,var(--down) 22%,transparent);color:var(--down)}
+#bLift{background:color-mix(in srgb,var(--up) 22%,transparent);color:var(--up)}#bEb{background:color-mix(in srgb,var(--down) 22%,transparent);color:var(--down)}#bHill{background:color-mix(in srgb,var(--acc) 22%,transparent);color:var(--acc)}
+#grade{position:absolute;left:14px;top:calc(max(12px,env(safe-area-inset-top)) + 62px);font-size:13px}
+.badge:not(.on){display:none}
+#bHot{background:var(--bad);color:#fff;animation:blink 1s steps(2) infinite}@keyframes blink{50%{opacity:.55}}
+.cold{color:#6fb6ff}.warnc{color:var(--down)}
+.foot{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:0 12px max(12px,env(safe-area-inset-bottom))}
+.stat{background:var(--card);border-radius:14px;padding:8px 6px;text-align:center}
+.stat b{display:block;font-size:min(6vh,8vw);font-variant-numeric:tabular-nums;line-height:1.1}
+.stat span{font-size:12px;color:var(--mut)}
+#status{position:absolute;right:14px;top:calc(max(12px,env(safe-area-inset-top)) + 62px);font-size:12px}
+.parked{position:absolute;left:12px;top:calc(max(12px,env(safe-area-inset-top)) + 96px);display:flex;gap:8px}
+body.moving .parked{display:none}
+@media (orientation:landscape){
+ #gear{font-size:min(58vh,30vw)}
+ .foot{grid-template-columns:repeat(4,1fr)}
+}
+@media (orientation:portrait){
+ .center{flex-direction:column;gap:2vh}
+ .badges{flex-direction:row;min-width:0;width:100%;padding:0 12px}.badge{flex:1}
+}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222a38;color:var(--fg);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:9;max-width:90vw}
+#toast.on{opacity:1}
+.big-n{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums}
+.sumgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sumgrid .card{margin:0}
+
+.chk{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #232937}.chk:last-child{border:0}
+.chk .grow{flex:1}.okm{color:var(--up);font-weight:800}.nom{color:var(--down);font-weight:800}
+#bStop{background:color-mix(in srgb,var(--down) 22%,transparent);color:var(--down)}#bIdle{background:color-mix(in srgb,var(--bad) 22%,transparent);color:var(--bad)}
+#bEco{background:color-mix(in srgb,var(--acc) 22%,transparent);color:var(--acc)}#bWarm{background:color-mix(in srgb,#6fb6ff 22%,transparent);color:#6fb6ff}
+#bGhost{background:color-mix(in srgb,var(--acc) 22%,transparent);color:var(--acc)}#bAc{background:var(--card2);color:var(--mut)}
+.code{font-family:ui-monospace,monospace;font-weight:800}
+a{color:var(--acc)}
+#status{max-width:58vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#carPill{max-width:42vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+</style>
+</head>
+<body>
+<section class="screen" id="setup">
+ <div class="row"><h1 class="grow">Set up OBD Lab</h1><button class="ghost small" id="btnSetupDone">Done</button></div>
+ <p class="small muted">So it can record and coach with the screen off or with Waze/Maps in front, the phone has to let it run. Tap each item once.</p>
+ <div class="card" id="setupList"></div>
+ <p class="small muted">You can come back here from Settings.</p>
+</section>
+<section class="screen" id="home" hidden>
+ <div class="row"><h1 class="grow">OBD Lab</h1><span class="pill" id="carPill">no car yet</span><button class="ghost small" id="btnSync">Sync</button></div>
+ <p class="muted small" style="margin:4px 0 0" id="homeNote">Live shift coach and recorder. Set everything up while parked: the controls hide once the car moves.</p>
+ <div class="card stack">
+  <button id="btnStart">Start drive</button>
+  <div class="row" id="nativeAdapter"><select id="adapterSel" class="grow"></select><button class="ghost small" id="btnRefreshDev">↻</button></div>
+  <div class="row" id="webAdapter"><button class="ghost grow" id="btnPickSerial">Choose adapter · classic BT</button><button class="ghost grow" id="btnPickBle">BLE</button></div>
+  <p class="small muted" id="adapterNote" style="margin:0">Pair the ELM327 in Android's Bluetooth settings first and close Torque.</p>
+  <p class="small muted" id="liveNote" style="margin:0" hidden></p>
+ </div>
+ <div class="card stack">
+  <div class="row"><b class="grow">How it coaches</b></div>
+  <div class="small muted">
+   <div><b style="color:var(--up)">▲ green</b>: shift up now (the next gear will still pull above your rpm floor).</div>
+   <div><b style="color:var(--down)">▼ amber</b>: shift down, the engine is lugging.</div>
+   <div><b style="color:var(--up)">FUEL CUT</b>: you are coasting in gear and using no fuel. Keep it.</div>
+   <div><b style="color:var(--down)">COAST IN GEAR</b>: you are rolling in neutral or with the clutch down, burning idle fuel.</div>
+   <div><b style="color:var(--down)">STOP AHEAD</b>: a place where you usually stop is coming: lift now and coast in gear.</div>
+   <div><b style="color:var(--bad)">IDLE</b>: engine idling while stopped; past a minute, switching off saves fuel.</div>
+   <div><b style="color:var(--acc)">ECO</b>: the steady speed your car is cheapest at, learned from your drives. <b style="color:var(--acc)">GHOST</b>: ahead of or behind your best run on this route.</div>
+   <div><b style="color:#6fb6ff">WARM-UP</b>: drive off gently instead of idling; the engine warms faster and the coach is softer until it's warm.</div>
+   <div>The green part of the rpm bar is where you want to be in the current gear.</div>
+  </div>
+ </div>
+ <div class="card stack">
+  <div class="row"><b class="grow">Shift points · <span id="sheetCar"></span></b><button class="ghost small" id="btnProf">Edit / import</button></div>
+  <div id="sheet" class="small"></div>
+ </div>
+ <div class="card stack">
+  <div class="row"><b class="grow">Diagnostics</b><span class="pill" id="milPill">–</span></div>
+  <div id="codesBox" class="small muted">Codes and readiness are read every time the phone connects to the car.</div>
+  <div class="row"><button class="ghost small grow" id="btnReadCodes">Read codes now</button><button class="ghost small grow" id="btnFreeze">Freeze frame</button><button class="ghost small grow" id="btnClear">Clear codes…</button></div>
+ </div>
+ <div class="card stack">
+  <div class="row"><b class="grow">Recent drives</b></div>
+  <div id="trips" class="small muted">No drives yet.</div>
+ </div>
+ <div class="card stack">
+  <b>Settings</b>
+  <label class="row small"><span class="grow">Night colours</span><select id="setNight" style="width:auto"><option value="auto">Auto (19h–6h)</option><option value="on">On</option><option value="off">Off</option></select></label>
+  <label class="row small"><span class="grow">Record GPS position with each drive</span><input type="checkbox" id="setGps" style="width:auto" checked></label>
+  <label class="row small"><span class="grow">Short beep with each prompt</span><input type="checkbox" id="setBeep" style="width:auto"></label>
+  <label class="row small"><span class="grow">Connect and start recording as soon as the app opens</span><input type="checkbox" id="setAuto" style="width:auto"></label>
+  <label class="row small" id="rowBubble"><span class="grow">Floating coach over Waze / Google Maps</span><input type="checkbox" id="setBubble" style="width:auto"></label>
+  <p class="small muted" style="margin:0">Tip: with auto-start on, a Samsung <i>Modes and Routines</i> routine such as “when charging starts in the car → open OBD Lab” makes it fully hands-free.</p>
+  <button class="ghost small" id="btnSetup">Permissions &amp; battery setup</button>
+  <button class="ghost small" id="btnDemo">Try a demo drive (simulated car)</button>
+  <label class="ghost small" style="display:block;text-align:center;background:var(--card2);border-radius:10px;padding:10px;font-weight:650">Replay a recorded log (Torque or OBD Lab CSV)<input type="file" id="replayFile" accept=".csv,text/csv,text/plain" hidden></label>
+  <label class="row small"><span class="grow">Replay speed</span><select id="replaySpeed" style="width:auto"><option value="1">1× (real time)</option><option value="5" selected>5×</option><option value="20">20×</option></select></label>
+  <a class="small" href="./index.html?lab" style="text-align:center;display:block">Open the full analysis (OBD Lab)</a>
+ </div>
+ <div class="card stack">
+  <b>Experimental · fast RPM (CAN listen mode)</b>
+  <p class="small muted" style="margin:0">The engine ECU broadcasts RPM on the CAN bus many times a second. If we find that message, the coach listens to it instead of asking, for a much smoother RPM.</p>
+  <div class="small" id="lsInfo"></div>
+  <div class="row"><button class="ghost small grow" id="btnDisc">Find the RPM message</button><label class="row small" style="width:auto"><input type="checkbox" id="setListen" style="width:auto"> use it</label></div>
+ </div>
+ <p class="small muted">Prompts are suggestions. Traffic and safety always come first.</p>
+</section>
+<section class="screen" id="prof" hidden>
+ <div class="row"><h1 class="grow">Profile</h1><button class="ghost small" id="btnProfBack">Done</button></div>
+ <div class="card stack">
+  <b>Coach profile for <span id="profCar"></span></b>
+  <p class="small muted" style="margin:0">Normally automatic: each car's profile (shift points learned on the computer) arrives with Google Drive sync. You can still paste or scan one from OBD Lab → Coach tab.</p>
+  <textarea id="profText" rows="4" placeholder='{"type":"obd-coach-profile", …}'></textarea>
+  <button id="btnScan">Scan QR code</button>
+  <div id="scanBox" hidden><video id="scanVid" playsinline muted style="width:100%;border-radius:12px;background:#000"></video><p class="small muted" id="scanMsg">Point the camera at the QR code in OBD Lab (Coach tab → Show QR code).</p></div>
+  <div class="row"><button class="ghost grow" id="btnProfPaste">Paste from clipboard</button><button class="ghost grow" id="btnProfApply">Use text above</button></div>
+  <label class="ghost small" style="display:block;text-align:center;background:var(--card2);border-radius:10px;padding:10px">Load coach-profile.json<input type="file" id="profFile" accept=".json,application/json,text/plain" hidden></label>
+  <button class="ghost small" id="btnProfReset">Reset to the profile synced from OBD Lab</button>
+ </div>
+ <div class="card stack">
+  <b>Fine-tune</b>
+  <label class="small">Lowest rpm right after an upshift (gentle driving)<input type="number" id="fLight" min="1100" max="2500" step="50"></label>
+  <label class="small">… with medium throttle<input type="number" id="fMed" min="1200" max="3000" step="50"></label>
+  <label class="small">… with heavy throttle<input type="number" id="fHeavy" min="1500" max="4000" step="50"></label>
+  <label class="small">Lugging below (rpm, under load)<input type="number" id="fLug" min="900" max="1800" step="50"></label>
+ </div>
+ <div class="card" id="profInfo"></div>
+</section>
+<section class="screen" id="disc" hidden>
+ <div class="row"><h1 class="grow">Find the RPM message</h1><button class="ghost small" id="btnDiscBack">Close</button></div>
+ <div class="card stack small">
+  <div>1. Parked, handbrake on, engine running, Torque closed.</div>
+  <div>2. Tap Start, then for 20 seconds rev gently between idle and about 3,000 rpm a few times.</div>
+  <div>3. The coach compares every CAN message with the RPM it asks for and keeps the one that matches.</div>
+ </div>
+ <button id="btnDiscGo">Start</button>
+ <div class="card"><div class="big-n" id="discRpm" style="font-size:28px">–</div><div class="small muted" id="discStat">Not started.</div></div>
+</section>
+<section class="screen" id="drive" hidden>
+ <div class="rpmwrap">
+  <div class="rpmbar" id="rpmbar"><div class="low" id="rbLow"></div><div class="band" id="rbBand"></div><div class="needle" id="rbNeedle"></div></div>
+  <div class="rpmlab"><span>0</span><span id="rpmNum">– rpm</span><span id="rpmMax">5000</span></div>
+ </div>
+ <div class="parked"><button class="ghost small" id="btnStop">■ End drive</button></div>
+ <div id="status" class="pill">connecting…</div>
+ <div id="grade" class="pill">road –</div>
+ <div class="center">
+  <div class="gearbox">
+   <div class="arrow" id="aUp">▲<small id="aUpT"></small></div>
+   <div id="gear" class="none">–</div>
+   <div class="arrow" id="aDown">▼<small id="aDownT"></small></div>
+  </div>
+  <div class="badges">
+   <div class="badge" id="bCut">FUEL CUT</div>
+   <div class="badge" id="bNeutral">COAST IN GEAR</div>
+   <div class="badge" id="bLug">LUGGING</div>
+   <div class="badge" id="bHot">ENGINE HOT</div>
+   <div class="badge" id="bLift">LIFT OFF ↘</div>
+   <div class="badge" id="bEb">▼ ENGINE BRAKE</div>
+   <div class="badge" id="bHill">HILL ↗</div>
+   <div class="badge" id="bStop">STOP AHEAD · LIFT</div>
+   <div class="badge" id="bIdle">IDLE 0 s</div>
+   <div class="badge" id="bEco">ECO 60–70</div>
+   <div class="badge" id="bWarm">WARM-UP</div>
+   <div class="badge" id="bGhost">GHOST +0 m</div>
+   <div class="badge" id="bAc">A/C ON</div>
+  </div>
+ </div>
+ <div class="foot">
+  <div class="stat"><b id="sSpd">–</b><span>km/h</span></div>
+  <div class="stat"><b id="sKml">–</b><span>km/L now</span></div>
+  <div class="stat"><b id="sTrip">–</b><span>km/L trip</span></div>
+  <div class="stat"><b id="sEct">–</b><span>°C coolant</span></div>
+ </div>
+</section>
+<section class="screen" id="sum" hidden>
+ <div class="row"><h1 class="grow">Drive summary</h1></div>
+ <p class="muted small" id="sumWhen"></p>
+ <p class="small" id="sumReplay" hidden style="color:var(--acc)"></p>
+ <div class="sumgrid" id="sumGrid"></div>
+ <div class="card stack" id="sumTips"></div>
+ <div class="card stack">
+  <button id="btnShare">Sync to Google Drive now</button>
+  <button class="ghost" id="btnSave">Share / save the CSV</button>
+  <button class="ghost" id="btnSumDone">Done</button>
+  <p class="small muted" style="margin:0">Every drive is saved for this car and uploaded to your Google Drive automatically; open OBD Lab on the computer to analyse it. The file uses Torque's CSV format.</p>
+ </div>
+</section>
+<div id="toast"></div>
+<script type="module" src="/src/phone/main.js"></script>
+</body>
+</html>

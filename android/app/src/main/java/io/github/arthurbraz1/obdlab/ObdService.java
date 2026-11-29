@@ -65,6 +65,13 @@ public class ObdService extends Service implements SensorEventListener, Location
     private float[] acc = new float[3];
     private int accN = 0;
     private BubbleOverlay bubble;
+    private EdgeOverlay edge;
+    private CueSound sound;
+    private String lastCue = "";
+    static volatile boolean appVisible = false;
+    private float[] gyr = new float[3];
+    private int gyrN = 0;
+    private long lastGyroPost = 0;
     private boolean autoStarted = false;
     private long startedAt = 0, lastData = 0;
     private boolean hadData = false;
@@ -91,7 +98,8 @@ public class ObdService extends Service implements SensorEventListener, Location
         wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "obdlab:drive");
         wake.acquire();
         startSensors();
-        if (prefs(this).getBoolean("bubble", false) && BubbleOverlay.allowed(this)) { bubble = new BubbleOverlay(this); bubble.show(); }
+        if (prefs(this).getBoolean("bubble", false) && BubbleOverlay.allowed(this)) { bubble = new BubbleOverlay(this); bubble.show(); edge = new EdgeOverlay(this); }
+        sound = new CueSound(this);
         pump = new Thread(() -> run(mode), "obd-pump");
         pump.start();
     }
@@ -187,9 +195,24 @@ public class ObdService extends Service implements SensorEventListener, Location
                 lastState = st;
                 for (Listener l : LISTENERS) l.onState(st);
                 if (bubble != null) bubble.update(st);
+                cueFromState(st);
             }
         }
         if (t - lastHouse >= 2000) { lastHouse = t; flushOut(); }
+    }
+
+    /** A new shift prompt → sound (always) and the flood/edge light over other apps (when the app isn't on screen). */
+    private void cueFromState(String st) {
+        try {
+            JSONObject o = new JSONObject(st), P = o.optJSONObject("P");
+            String key = P == null ? "" : P.optString("dir") + P.optInt("to");
+            if (key.equals(lastCue)) return;
+            lastCue = key;
+            if (P == null) { if (edge != null) edge.clear(); return; }
+            boolean up = "up".equals(P.optString("dir"));
+            if (sound != null) sound.play(prefs(this).getString("sound", "tone"), up, P.optInt("to"));
+            if (edge != null && !appVisible) edge.cue(up);
+        } catch (Exception ignored) { }
     }
 
     /** CSV + events out of the engine; persisted so nothing is lost if the app is closed. */
@@ -258,6 +281,8 @@ public class ObdService extends Service implements SensorEventListener, Location
         instance = null;
         stopSensors();
         if (bubble != null) { bubble.hide(); bubble = null; }
+        if (edge != null) { edge.remove(); edge = null; }
+        if (sound != null) { sound.close(); sound = null; }
         if (wake != null && wake.isHeld()) wake.release();
         lastStatus = "stopped";
         for (Listener l : LISTENERS) l.onEvent("{\"type\":\"stopped\"}");
@@ -309,6 +334,8 @@ public class ObdService extends Service implements SensorEventListener, Location
         SensorManager sm = (SensorManager) getSystemService(SENSOR_SERVICE);
         Sensor a = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
         if (a != null) sm.registerListener(this, a, SensorManager.SENSOR_DELAY_GAME);
+        Sensor gy = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+        if (gy != null) sm.registerListener(this, gy, SensorManager.SENSOR_DELAY_GAME);
         if (has(Manifest.permission.ACCESS_FINE_LOCATION)) {
             LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
             try { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, this, Looper.getMainLooper()); } catch (Exception ignored) { }
@@ -322,6 +349,16 @@ public class ObdService extends Service implements SensorEventListener, Location
 
     @Override
     public void onSensorChanged(SensorEvent e) {
+        if (e.sensor.getType() == Sensor.TYPE_GYROSCOPE) {
+            gyr[0] += e.values[0]; gyr[1] += e.values[1]; gyr[2] += e.values[2]; gyrN++;
+            long tg = now();
+            if (tg - lastGyroPost >= 50 && js != null) {
+                lastGyroPost = tg;
+                js.post(String.format(Locale.US, "OBD.gyro(%.4f,%.4f,%.4f,%d)", gyr[0] / gyrN, gyr[1] / gyrN, gyr[2] / gyrN, tg));
+                gyr = new float[3]; gyrN = 0;
+            }
+            return;
+        }
         // average to ~20 Hz before handing to the engine (same rate the web app's devicemotion gave)
         acc[0] += e.values[0]; acc[1] += e.values[1]; acc[2] += e.values[2]; accN++;
         long t = now();

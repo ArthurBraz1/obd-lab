@@ -86,6 +86,15 @@ a{color:var(--acc)}
 #status{max-width:58vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #carSel{max-width:42vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+
+/* full-screen shift cue: the whole screen floods green (up) / amber (down) until the shift is done (max 4 s) */
+#flood{position:fixed;inset:0;z-index:50;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:0;transition:opacity .25s;color:#06120a}
+#flood.on{opacity:1;transition:opacity .06s}
+#flood.up{background:var(--up)}#flood.down{background:var(--down)}
+#flood .fa{font-size:min(55vh,70vw);font-weight:900;line-height:.85}
+#flood .ft{font-size:min(14vh,18vw);font-weight:900;line-height:1}
+#flood.done{background:var(--card2);color:var(--up)}
+body.night #flood.up{background:#1d6b3a;color:#d9f5e3}body.night #flood.down{background:#7a5208;color:#fff1d6}
 </style>
 </head>
 <body>
@@ -138,13 +147,14 @@ a{color:var(--acc)}
   <b>Settings</b>
   <label class="row small"><span class="grow">Night colours</span><select id="setNight" style="width:auto"><option value="auto">Auto (19h–6h)</option><option value="on">On</option><option value="off">Off</option></select></label>
   <label class="row small"><span class="grow">Record GPS position with each drive</span><input type="checkbox" id="setGps" style="width:auto" checked></label>
-  <label class="row small"><span class="grow">Short beep with each prompt</span><input type="checkbox" id="setBeep" style="width:auto"></label>
+  <label class="row small"><span class="grow">Sound with each shift prompt (through the car, like Waze's voice)</span><select id="setSound" style="width:auto"><option value="tone">Tone</option><option value="voice">Voice</option><option value="off">Off</option></select><button class="ghost small" id="btnTestSound" type="button">Test</button></label>
+  <label class="row small"><span class="grow">Hill hints (LIFT OFF / ENGINE BRAKE / HILL ahead): only on learned hills</span><input type="checkbox" id="setHills" style="width:auto"></label>
   <label class="row small"><span class="grow">Connect and start recording as soon as the app opens</span><input type="checkbox" id="setAuto" style="width:auto"></label>
   <div id="rowTrig" class="stack">
    <label class="small">Start a drive by itself when the phone connects to (the car's own Bluetooth: stereo / multimedia)<select id="trigDev"></select></label>
    <label class="row small"><span class="grow">… or when the phone starts charging</span><input type="checkbox" id="trigChg" style="width:auto"></label>
   </div>
-  <label class="row small" id="rowBubble"><span class="grow">Floating coach over Waze / Google Maps</span><input type="checkbox" id="setBubble" style="width:auto"></label>
+  <label class="row small" id="rowBubble"><span class="grow">Over Waze / Google Maps: floating coach + colour flash that turns into an edge light</span><input type="checkbox" id="setBubble" style="width:auto"></label>
   <p class="small muted" style="margin:0">Tip: with auto-start on, a Samsung <i>Modes and Routines</i> routine such as “when charging starts in the car → open OBD Lab” makes it fully hands-free.</p>
   <button class="ghost small" id="btnSetup">Permissions &amp; battery setup</button>
   <label class="ghost small" style="display:block;text-align:center;background:var(--card2);border-radius:10px;padding:10px;font-weight:650">Import car profile file (.json)<input type="file" id="carFile" accept=".json,application/json" hidden></label>
@@ -193,6 +203,7 @@ a{color:var(--acc)}
  <div class="card"><div class="big-n" id="discRpm" style="font-size:28px">–</div><div class="small muted" id="discStat">Not started.</div></div>
 </section>
 <section class="screen" id="drive" hidden>
+ <div id="flood" aria-live="assertive"><div class="fa"></div><div class="ft"></div></div>
  <div class="rpmwrap">
   <div class="rpmbar" id="rpmbar"><div class="low" id="rbLow"></div><div class="band" id="rbBand"></div><div class="needle" id="rbNeedle"></div></div>
   <div class="rpmlab"><span>0</span><span id="rpmNum">– rpm</span><span id="rpmMax">5000</span></div>

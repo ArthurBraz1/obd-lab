@@ -10,16 +10,24 @@ export function normalizeProfile(P){const D=COACH_DEFAULTS;return{...D,...P,floo
 export const memoryStore=()=>{const m={};return{get:(k,d)=>k in m?m[k]:d,set:(k,v)=>{m[k]=v}}};
 const RPMMAX=5000;
 
-export function createCoach({profile,store=memoryStore(),clock=()=>Date.now(),onPrompt=()=>{},simulatedMotion=false}={}){
+export function createCoach({profile,store=memoryStore(),clock=()=>Date.now(),onPrompt=()=>{},simulatedMotion=false,robustGrade=true,options={}}={}){
+ const OPT={hillHints:false,...options};
  let PROF=normalizeProfile(profile||{});let GEO=null;let SIMMOTION=simulatedMotion;let REPLAY=null;const clockNow=()=>REPLAY?REPLAY.epoch:clock();
 const K=()=>PROF.kmh1000,NG=()=>PROF.kmh1000.length;
 // rpm at which gear g (1-based) hands over to gear h at floor f
 const upRpm=(g,f)=>g<NG()?f*K()[g]/K()[g-1]:Infinity;   // shift g→g+1 when rpm ≥ this
 function sheetRows(){const r=[];for(let g=1;g<NG();g++){const out={g};for(const b of ['light','med','heavy']){const rpm=upRpm(g,PROF.floor[b]);out[b]={rpm,spd:rpm*K()[g-1]/1000}}
   const c=PROF.cross&&PROF.cross[g];out.cross=c;out.yours=PROF.yourShiftRpm&&PROF.yourShiftRpm[g];r.push(out)}return r}
-const GR={buf:[],ms:null,A:null,n:0,f:null,g:0,src:null,altH:[],dist:0,lastGps:null,gpsG:NaN};
+const GR={buf:[],ms:null,A:null,n:0,f:null,g:0,src:null,altH:[],dist:0,lastGps:null,gpsG:NaN,cal:0,ok:false,gy:[],lp:null,lpT:0,offT:0,stopT:0,diff:0,raw:NaN,moved:0,why:''};
 {const c=store.get('gradecal',null);if(c&&c.A&&c.A.length===3)Object.assign(GR,{A:c.A,b:c.b,n:c.n,f:c.f,u0:c.u})} // phone usually sits in the same holder: start from the last calibration
 function onMotion(x,y,z,t){GR.buf.push([t,x,y,z]);if(GR.buf.length>400)GR.buf.splice(0,100)}
+const ang=(a,b)=>{const na=Math.hypot(...a),nb=Math.hypot(...b);if(!na||!nb)return 0;return Math.acos(clamp((a[0]*b[0]+a[1]*b[1]+a[2]*b[2])/na/nb,-1,1))*180/Math.PI};
+// the phone moved in its holder: forget the calibration until the next stop re-learns it
+function movedReset(now,why){GR.f=null;GR.A=null;GR.b=null;GR.n=0;GR.cal=0;GR.moved=now;GR.why=why;GR.diff=0}
+// gyroscope (rad/s): rotation that isn't around the vertical (the car turning) and doesn't cancel out (bumps) = the phone was moved
+function onGyro(x,y,z,t){if(!robustGrade||!GR.u)return;GR.gy.push([t,x,y,z]);while(GR.gy.length&&t-GR.gy[0][0]>1500)GR.gy.shift();
+ const un=Math.hypot(...GR.u),u=GR.u.map(v=>v/un);let sx=0,sy=0,sz=0;for(let i=1;i<GR.gy.length;i++){const [t1,a,b,c]=GR.gy[i],dt=(t1-GR.gy[i-1][0])/1000;if(dt<=0||dt>0.5)continue;const d=a*u[0]+b*u[1]+c*u[2];sx+=(a-d*u[0])*dt;sy+=(b-d*u[1])*dt;sz+=(c-d*u[2])*dt}
+ if(Math.hypot(sx,sy,sz)>0.2&&t-(GR.moved||-1e9)>3000){movedReset(t,'gyro');GR.gy=[]}}
 function solve(M,b){const n=b.length,A=M.map((r,i)=>[...r,b[i]]);for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];if(Math.abs(A[c][c])<1e-9)return null;for(let r=0;r<n;r++)if(r!==c){const k=A[r][c]/A[c][c];for(let j=c;j<=n;j++)A[r][j]-=k*A[c][j]}}return A.map((r,i)=>r[n]/r[i])}
 function gradeTick(now,spdHist){
  // OBD acceleration (m/s²): least-squares slope of speed over the last ~1.2 s
@@ -31,6 +39,16 @@ function gradeTick(now,spdHist){
  if(B.length>=3){const s=[0,1,2].map(i=>B.reduce((a,b)=>a+b[i+1],0)/B.length);
   // long-term average of the accelerometer = direction of gravity ("up") in the phone's frame
   if(!GR.u)GR.u=GR.u0&&!SIMMOTION?GR.u0.slice():s.slice();else for(let i=0;i<3;i++)GR.u[i]+=(s[i]-GR.u[i])*(V.spd>5?0.0008:0.003);
+  GR.lastS=s;
+  if(robustGrade){
+   // stopped with the engine idling: the phone feels only gravity → re-learn "down" (and spot a phone that moved)
+   const steady=B.length>=3&&Math.max(...[1,2,3].map(i=>{const m=s[i-1];return Math.sqrt(B.reduce((a,b)=>a+(b[i]-m)**2,0)/B.length)}))<0.6;
+   const stopped=V.spd<1&&V.rpm>300&&V.rpm<(PROF.idle?.[1]||950)+400&&steady;
+   if(stopped){if(!GR.stopT)GR.stopT=now}else GR.stopT=0;
+   if(stopped&&now-GR.stopT>1500){if(GR.cal&&ang(GR.u,s)>8)movedReset(now,'stop');for(let i=0;i<3;i++)GR.u[i]+=(s[i]-GR.u[i])*0.35;GR.cal=now}
+   // while driving: "down" seen through a slow filter drifting far from the learned one for 3 s = phone moved
+   const dt=GR.lpT?Math.min(now-GR.lpT,1000):0;GR.lpT=now;if(!GR.lp)GR.lp=s.slice();else{const k=1-Math.exp(-dt/3000);for(let i=0;i<3;i++)GR.lp[i]+=(s[i]-GR.lp[i])*k}
+   if(ang(GR.lp,GR.u)>25){if(!GR.offT)GR.offT=now;else if(now-GR.offT>3000){movedReset(now,'drift');GR.u=GR.lp.slice();GR.offT=0}}else GR.offT=0}
   const un=Math.hypot(...GR.u),u=GR.u.map(x=>x/un),su=s[0]*u[0]+s[1]*u[1]+s[2]*u[2],sp=[s[0]-su*u[0],s[1]-su*u[1],s[2]-su*u[2]];
   if(V.spd>5){ // learn the forward axis in the plane perpendicular to gravity: acc ≈ w·s⊥
    if(!GR.A){GR.A=[...Array(3)].map(()=>Array(3).fill(0));GR.b=Array(3).fill(0)}
@@ -38,7 +56,13 @@ function gradeTick(now,spdHist){
    if(GR.n>120&&GR.n%10===0){const tr=(GR.A[0][0]+GR.A[1][1]+GR.A[2][2])*0.02;const w=solve(GR.A.map((r,i)=>r.map((v,j)=>v+(i===j?tr:0))),GR.b);
     if(w){const wu=w[0]*u[0]+w[1]*u[1]+w[2]*u[2],wp=[w[0]-wu*u[0],w[1]-wu*u[1],w[2]-wu*u[2]],nrm=Math.hypot(...wp);if(nrm>0.2)GR.f=wp.map(x=>x/nrm)}}}
   if(GR.f){const fu=GR.f[0]*u[0]+GR.f[1]*u[1]+GR.f[2]*u[2],fp=GR.f.map((x,i)=>x-fu*u[i]),fn=Math.hypot(...fp),ff=fp.map(x=>x/fn);const sf=s[0]*ff[0]+s[1]*ff[1]+s[2]*ff[2],sin=clamp((sf-acc)/9.81,-0.3,0.3);
-   const g=Math.tan(Math.asin(sin))*100;GR.g=GR.src==='acc'?GR.g+(g-GR.g)*0.15:g;GR.src='acc';return}}
+   const g=Math.tan(Math.asin(sin))*100;
+   if(robustGrade){GR.raw=g;
+    // trust it only if calibrated at a stop since the phone last moved, plausible, and not contradicted by GPS altitude
+    if(isFinite(GR.gpsG)&&V.spd>15){GR.diff+=((g-GR.gpsG)-GR.diff)*Math.min(1,(V.spd/3.6)*0.25/300)}
+    GR.ok=!!(GR.cal&&GR.n>120&&Math.abs(g)<=15&&Math.abs(GR.diff)<3.5);
+    if(!GR.ok){if(isFinite(GR.gpsG)){GR.g=clamp(GR.gpsG,-8,8);GR.src='gps'}else{GR.src=null;GR.g=0}return}}
+   GR.g=GR.src==='acc'?GR.g+(g-GR.g)*0.15:g;GR.src='acc';return}}
  // fallback: GPS altitude vs distance travelled
  if(isFinite(GR.gpsG)){GR.g=GR.gpsG;GR.src='gps'}}
 function gpsGradeUpdate(){if(!GEO||GEO.altitude==null||!(GEO.altitudeAccuracy==null||GEO.altitudeAccuracy<20))return;
@@ -48,11 +72,12 @@ function gpsGradeUpdate(){if(!GEO||GEO.altitude==null||!(GEO.altitudeAccuracy==n
 /* ---------- learned hill map: grade per 25 m cell and heading, from earlier drives ---------- */
 const HM=new Map(Object.entries(store.get('hillmap',{})));let HMdirty=false;
 const cellOf=(lat,lon,hd)=>{const y=Math.round(lat*110540/25),x=Math.round(lon*Math.cos(lat*Math.PI/180)*111320/25);return x+','+y+','+(((Math.round(hd/45)%8)+8)%8)};
-function hillLearn(){if(!GEO||GR.src!=='acc'||!(V.spd>15)||!isFinite(HEAD))return;const k=cellOf(GEO.latitude,GEO.longitude,HEAD),o=HM.get(k)||[0,0];o[0]=(o[0]*o[1]+GR.g)/(o[1]+1);o[1]=Math.min(o[1]+1,20);HM.set(k,[+o[0].toFixed(2),o[1]]);HMdirty=true}
+function hillLearn(){if(!GEO||GR.src!=='acc'||(robustGrade&&!GR.ok)||!(V.spd>15)||!isFinite(HEAD))return;const k=cellOf(GEO.latitude,GEO.longitude,HEAD),o=HM.get(k)||[0,0];o[0]=(o[0]*o[1]+GR.g)/(o[1]+1);o[1]=Math.min(o[1]+1,20);HM.set(k,[+o[0].toFixed(2),o[1]]);HMdirty=true}
 function hillSave(){if(!HMdirty)return;let o=Object.fromEntries(HM);const ks=Object.keys(o);if(ks.length>30000)ks.slice(0,ks.length-30000).forEach(k=>{delete o[k];HM.delete(k)});store.set('hillmap',o);HMdirty=false}
 let HEAD=NaN,lastPos=null;
 function headingUpdate(){if(!GEO)return;if(GEO.heading!=null&&isFinite(GEO.heading)&&V.spd>8)HEAD=GEO.heading;
  if(lastPos){const dy=(GEO.latitude-lastPos[0])*110540,dx=(GEO.longitude-lastPos[1])*111320*Math.cos(GEO.latitude*Math.PI/180),d=Math.hypot(dx,dy);if(d>8){if(!(GEO.heading!=null&&isFinite(GEO.heading)))HEAD=(Math.atan2(dx,dy)*180/Math.PI+360)%360;lastPos=[GEO.latitude,GEO.longitude]}}else lastPos=[GEO.latitude,GEO.longitude]}
+function hillHere(){if(!GEO||!isFinite(HEAD)||!HM.size)return null;const o=HM.get(cellOf(GEO.latitude,GEO.longitude,HEAD));return o&&o[1]>=2?o[0]:null}
 function hillAhead(){if(!GEO||!isFinite(HEAD)||!(V.spd>15)||!HM.size)return null;const r=HEAD*Math.PI/180,gs=[];
  for(let d=50;d<=250;d+=25){const lat=GEO.latitude+d*Math.cos(r)/110540,lon=GEO.longitude+d*Math.sin(r)/(111320*Math.cos(GEO.latitude*Math.PI/180));const o=HM.get(cellOf(lat,lon,HEAD));if(o&&o[1]>=2)gs.push(o[0])}
  if(gs.length<3)return null;const avg=gs.reduce((a,b)=>a+b,0)/gs.length,mx=Math.max(...gs),mn=Math.min(...gs);return{avg,max:mx,min:mn}}
@@ -103,12 +128,22 @@ function coachTick(now){
  const showNeutral=C.neutralSince&&now-C.neutralSince>1500;
  const lug=!!(g&&g>=2&&V.rpm<lugEff&&p>40);
  // downhill: lift off (gravity holds the speed while the fuel is cut) / engine brake on steep descents
+ let lift,ebrake;
+ if(robustGrade){
+  // downhill hints: hill-hints setting on, trusted live grade, the learned map agrees, and it lasts ≥150 m; then 20 s quiet
+  const mapG=hillHere(),mapDown=mapG!=null&&mapG<-3,trusted=GR.src==='acc'&&GR.ok,step=(V.spd/3.6)*Math.min(Math.max(now-(C.lastNow||now),0),1000)/1000;C.lastNow=now;
+  const lift0=OPT.hillHints&&trusted&&mapDown&&G<-3&&p>8&&dv>-0.5&&V.spd>20&&!!g;C.liftD=lift0?(C.liftD||0)+step:0;
+  const eb0=OPT.hillHints&&trusted&&mapG!=null&&mapG<-4.5&&G<-4.5&&p<=2&&dv>1.5&&!!g&&g>=3;C.ebD=eb0?(C.ebD||0)+step:0;
+  const quiet=now-(C.hintOff||-1e9)<20000;
+  lift=C.liftD>=150&&(C.liftOn||!quiet);ebrake=C.ebD>=150&&(C.ebOn||!quiet);
+  if((C.liftOn&&!lift)||(C.ebOn&&!ebrake))C.hintOff=now;C.liftOn=lift;C.ebOn=ebrake;
+ }else{
  const lift0=G<-3&&p>8&&dv>-0.5&&V.spd>20&&!!g;if(lift0){if(!C.liftSince)C.liftSince=now}else C.liftSince=0;
  const eb0=G<-4.5&&p<=2&&dv>1.5&&!!g&&g>=3;if(eb0){if(!C.ebSince)C.ebSince=now}else C.ebSince=0;
- const lift=!!(C.liftSince&&now-C.liftSince>2000),ebrake=!!(C.ebSince&&now-C.ebSince>3000);
+ lift=!!(C.liftSince&&now-C.liftSince>2000);ebrake=!!(C.ebSince&&now-C.ebSince>3000);}
  // learned hills ahead
  headingUpdate();hillLearn();let ahead=null;const HA=hillAhead();
- if(HA&&g){if(HA.avg>4&&G<2){let use=g;for(let h=g;h>=1;h--){use=h;const fe=PROF.floor.med+upK*Math.min(HA.avg,10);if(V.rpm*K()[g-1]/K()[h-1]>=fe)break}ahead={up:true,pct:HA.max,use:use<g?use:null}}
+ if(HA&&g&&(!robustGrade||OPT.hillHints)){if(HA.avg>4&&G<2){let use=g;for(let h=g;h>=1;h--){use=h;const fe=PROF.floor.med+upK*Math.min(HA.avg,10);if(V.rpm*K()[g-1]/K()[h-1]>=fe)break}ahead={up:true,pct:HA.max,use:use<g?use:null}}
   else if(HA.avg<-4&&G>-2)ahead={up:false,pct:HA.min}}
  if(TRIP.lastT)TRIP.gradeKm=TRIP.gradeKm||{};
  // live economy
@@ -136,7 +171,7 @@ function csvOf(T){const H=['GPS Time','Device Time','Longitude','Latitude','GPS 
   lines.push([gt,dv,v(r[1],7),v(r[2],7),v(r[3],2),v(r[4],1),v(r[5],0),v(r[6],0),v(r[7],1),v(r[8],1),v(r[9],2),v(r[10],0),v(r[11],0),v(r[12],0),v(r[13],2),r[14]==null?'-':r[14],r[15]||'-',v(r[16],1)].join(','))}
  return lines.join('\n')+'\n'}
 function fileName(T){const d=new Date(T.start);return`trackLog-${d.getFullYear()}-${MON[d.getMonth()]}-${p2(d.getDate())}_${p2(d.getHours())}-${p2(d.getMinutes())}-${p2(d.getSeconds())}.csv`}
- return{V,C,TRIP,GR,get profile(){return PROF},setProfile(p){PROF=normalizeProfile(p)},setGeo(g){GEO=g},get geo(){return GEO},
+ return{V,C,TRIP,GR,gyro:onGyro,setOptions:o=>Object.assign(OPT,o),options:OPT,get profile(){return PROF},setProfile(p){PROF=normalizeProfile(p)},setGeo(g){GEO=g},get geo(){return GEO},
   setReplay(r){REPLAY=r},motion:onMotion,tick:coachTick,resetTrip,record,csvOf,fileName,hillSave,sheetRows,upRpm,hillAhead,pedal,
   resetTpsLearning(){tpsMin=Infinity;tpsMax=-Infinity},calibration(){return GR.A?{A:GR.A,b:GR.b,n:GR.n,u:GR.u,f:GR.f}:null}};
 }

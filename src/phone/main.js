@@ -54,7 +54,7 @@ function withVariant(c) { const x = experimentFor(c); if (!x || !c.coach && !c.k
 const sessionConfig = () => ({
   vehicles: CARS.map(c => ({ id: c.id, name: c.name, identity: c.identity, kmh1000: c.kmh1000, cc: c.cc, ve: c.ve, coach: withVariant(c) })),
   learned: Object.fromEntries(CARS.map(c => [c.id, c.learning || {}])),
-  settings: { listen: !!SET.listen, listenCal: LS.get('listen', null), gps: SET.gps },
+  settings: { listen: !!SET.listen, listenCal: LS.get('listen', null), gps: SET.gps, hillHints: !!SET.hillHints },
 });
 async function pushConfig() { if (NATIVE) await Obd.setConfig({ config: sessionConfig() }); }
 
@@ -99,10 +99,11 @@ for (const [id, fn] of [['fLight', (P, v) => P.floor.light = v], ['fMed', (P, v)
   $('#' + id).onchange = e => { const v = +e.target.value; if (v > 0) { const P = JSON.parse(JSON.stringify(PROF)); fn(P, v); saveProfile({ floor: P.floor, lug: P.lug }); } };
 
 /* ================= SETTINGS ================= */
-const SET = Object.assign({ night: 'auto', gps: true, beep: false, auto: true, listen: false }, LS.get('settings', {}));
-$('#setNight').value = SET.night; $('#setGps').checked = SET.gps; $('#setBeep').checked = SET.beep; $('#setAuto').checked = SET.auto;
-const saveSet = () => { SET.night = $('#setNight').value; SET.gps = $('#setGps').checked; SET.beep = $('#setBeep').checked; SET.auto = $('#setAuto').checked; LS.set('settings', SET); applyNight(); pushConfig(); };
-['#setNight', '#setGps', '#setBeep', '#setAuto'].forEach(s => $(s).onchange = saveSet);
+const SET = Object.assign({ night: 'auto', gps: true, sound: 'tone', hillHints: false, auto: true, listen: false }, LS.get('settings', {}));
+$('#setNight').value = SET.night; $('#setGps').checked = SET.gps; $('#setSound').value = SET.sound; $('#setHills').checked = SET.hillHints; $('#setAuto').checked = SET.auto;
+const saveSet = () => { SET.night = $('#setNight').value; SET.gps = $('#setGps').checked; SET.sound = $('#setSound').value; SET.hillHints = $('#setHills').checked; if (NATIVE) Obd.setSound({ mode: SET.sound }); SET.auto = $('#setAuto').checked; LS.set('settings', SET); applyNight(); pushConfig(); };
+['#setNight', '#setGps', '#setSound', '#setHills', '#setAuto'].forEach(s => $(s).onchange = saveSet);
+$('#btnTestSound').onclick = () => { if (NATIVE) Obd.testSound({ mode: SET.sound === 'off' ? 'tone' : SET.sound, up: true, to: 3 }); else cueSound('up', 3, true); };
 function applyNight() { const h = new Date().getHours(); document.body.classList.toggle('night', SET.night === 'on' || (SET.night === 'auto' && (h >= 19 || h < 6))); }
 applyNight(); setInterval(applyNight, 60000);
 $('#setBubble').onchange = async e => {
@@ -113,6 +114,15 @@ $('#setBubble').onchange = async e => {
 
 /* ================= DRIVE SCREEN ================= */
 let CUR = null, RS = { t0: 0, r0: NaN, t1: 0, r1: NaN, shown: 0, tLocal: 0 }, lastPromptKey = '';
+const ORD = ['', 'primeira', 'segunda', 'terceira', 'quarta', 'quinta', 'sexta'];
+let lastCueAt = 0;
+function cueSound(dir, to, force) {
+  if (!force && (SET.sound === 'off' || Date.now() - lastCueAt < 2500)) return; lastCueAt = Date.now();
+  if (SET.sound === 'voice' && 'speechSynthesis' in window) { const u = new SpeechSynthesisUtterance((dir === 'up' ? 'Sobe, ' : 'Reduz, ') + (ORD[to] || '')); u.lang = 'pt-BR'; u.rate = 1.15; speechSynthesis.cancel(); speechSynthesis.speak(u); return; }
+  try { AC = AC || new AudioContext(); const t0 = AC.currentTime, f = dir === 'up' ? [660, 990] : [990, 660];
+    f.forEach((fr, i) => { const o = AC.createOscillator(), gn = AC.createGain(), st = t0 + i * 0.17; o.frequency.value = fr; gn.gain.setValueAtTime(0, st); gn.gain.linearRampToValueAtTime(0.12, st + 0.012); gn.gain.setValueAtTime(0.12, st + 0.118); gn.gain.linearRampToValueAtTime(0, st + 0.13); o.connect(gn).connect(AC.destination); o.start(st); o.stop(st + 0.14); });
+  } catch {}
+}
 let AC = null; function beep(dir) { try { AC = AC || new AudioContext(); const o = AC.createOscillator(), gn = AC.createGain(); o.frequency.value = dir === 'up' ? 880 : 440; gn.gain.value = 0.08; o.connect(gn).connect(AC.destination); o.start(); o.stop(AC.currentTime + 0.12); } catch {} }
 function renderDrive(o) {
   CUR = o; const V = o.V || {}, P = o.P, g = o.g;
@@ -120,7 +130,12 @@ function renderDrive(o) {
   $('#aUp').classList.toggle('on', P?.dir === 'up'); $('#aDown').classList.toggle('on', P?.dir === 'down');
   $('#aUpT').textContent = P?.dir === 'up' ? P.to : ''; $('#aDownT').textContent = P?.dir === 'down' ? P.to : '';
   const d = $('#drive'); d.classList.toggle('glow-up', P?.dir === 'up'); d.classList.toggle('glow-down', P?.dir === 'down');
-  const key = P ? P.dir + P.to : ''; if (key && key !== lastPromptKey && SET.beep && !REPLAY) beep(P.dir); lastPromptKey = key;
+  const key = P ? P.dir + P.to : '';
+  if (key !== lastPromptKey) {
+    if (key && !REPLAY && (!NATIVE || WEB)) cueSound(P.dir, P.to);     // in the app the background service plays it
+    floodCue(P, g, lastPromptKey);
+  }
+  lastPromptKey = key;
   const pct = x => clamp(x / RPMMAX * 100, 0, 100) + '%';
   $('#rbLow').style.left = '0'; $('#rbLow').style.width = g ? pct(o.lo) : '0';
   if (g) { const lo = o.lo, hi = o.hi; $('#rbBand').style.left = pct(lo); $('#rbBand').style.width = `calc(${pct(Math.min(hi, RPMMAX))} - ${pct(lo)})`; } else $('#rbBand').style.width = '0';
@@ -146,6 +161,15 @@ function renderDrive(o) {
   document.body.classList.toggle('moving', V.spd > 5 && !REPLAY);
 }
 let HOT = 0;
+// full-screen shift cue: floods until the shift is done (or 4 s), then a short ✓ if the shift was the one asked for
+let floodT = 0;
+function floodCue(P, g, prevKey) {
+  const f = $('#flood'); clearTimeout(floodT);
+  if (P) { f.className = 'on ' + P.dir; f.querySelector('.fa').textContent = P.dir === 'up' ? '▲' : '▼'; f.querySelector('.ft').textContent = P.to; floodT = setTimeout(() => { f.className = ''; }, 4000); return; }
+  const want = prevKey && +prevKey.replace(/\D/g, '');
+  if (want && g === want) { f.className = 'on done'; f.querySelector('.fa').textContent = '✓'; f.querySelector('.ft').textContent = ''; floodT = setTimeout(() => { f.className = ''; }, 600); }
+  else f.className = '';
+}
 // smooth RPM needle: extrapolate the trend between samples (max one sample interval), then ease
 function needleFrame() {
   if (DRIVING && isFinite(RS.r1)) {

@@ -31,6 +31,7 @@ globalThis.OBD = {
   restart(now, newMode) { S.setNow(now); if (newMode) mode = newMode; begin(); return 'ok'; },
   gps(json) { S.gps(json ? JSON.parse(json) : null); },
   motion(x, y, z, t) { S.motion(x, y, z, t); },
+  gyro(x, y, z, t) { S.gyro(x, y, z, t); },
   state() { return J(S && S.state()); },
   events() { return J(S ? S.drainEvents() : []); },
   csv() { return S ? S.drainCsv() : ''; },

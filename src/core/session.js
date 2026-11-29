@@ -16,7 +16,7 @@ import { matchVehicle, guessVehicleFromRatios } from './store.js';
 // values the coach reads, by PID (same mapping as the original app)
 const NAME = { '04': 'load', '05': 'ect', '0B': 'map', '0C': 'rpm', '0D': 'spd', '0F': 'iat', '10': 'maf', '11': 'tps', '42': 'vbat', '45': 'tps' };
 // health/analysis PIDs recorded when the car supports them (slow rotation; batched on CAN)
-const HEALTH = ['05', '06', '07', '14', '15', '42', '0F', '0E', '44', '52', '2F', '33', '46', '5C', '1F', '31', 'A6'];
+const HEALTH = ['0B', '05', '06', '07', '14', '15', '42', '0F', '0E', '44', '52', '49', '2F', '33', '46', '5C', '1F', '31', 'A6'];
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const p2 = n => String(n).padStart(2, '0');
@@ -38,7 +38,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
     if (v) { p.vehicle = v.name; if (!p.cc && v.cc) p.cc = v.cc; if (!p.ve && v.ve) p.ve = v.ve; }
     return normalizeProfile(p);
   };
-  const coach = createCoach({ profile: coachProfileOf(null), store, clock, simulatedMotion: simulated, onPrompt: w => emit({ type: 'prompt', dir: w.dir, to: w.to }) });
+  const coach = createCoach({ profile: coachProfileOf(null), store, clock, simulatedMotion: simulated, options: { hillHints: !!SET.hillHints }, onPrompt: w => emit({ type: 'prompt', dir: w.dir, to: w.to }) });
   coach.resetTrip();
   let FE = new FeatureEngine(learned.global || {});
   function useVehicle(id, why) {
@@ -68,11 +68,13 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
   const COLS = () => ['Engine RPM(rpm)', 'Speed (OBD)(km/h)', 'Throttle Position(Manifold)(%)', 'Engine Load(%)', 'Mass Air Flow Rate(g/s)', 'Intake Manifold Pressure(kPa)', 'Engine Coolant Temperature(°C)', 'Intake Air Temperature(°C)', 'Voltage (Control Module)(V)'];
   const BASEP = ['0C', '0D', null, '04', '10', '0B', '05', '0F', '42'];
   let extraP = [];
+  // accelerometer averaged over the last 200 ms, in g (Torque's unit)
+  const accNow = () => { const B = coach.GR.buf, t1 = B.length ? B[B.length - 1][0] : 0, R = B.filter(b => t1 - b[0] <= 200); if (!R.length) return ['-', '-', '-']; return [1, 2, 3].map(i => vfmt(R.reduce((a, b) => a + b[i], 0) / R.length / 9.81, 4)); };
   function record(o) {
     if (now - lastRec < 200) return; lastRec = now;          // ≤ 5 rows/s, like Torque's fast logging
     if (!header) {
       start = clock(); extraP = LOGGED.filter(p => !BASEP.includes(p) && p !== '11' && p !== '45');
-      header = ['GPS Time', 'Device Time', 'Longitude', 'Latitude', 'GPS Speed (Meters/second)', 'Altitude', 'Bearing', 'GPS Accuracy(m)', ...COLS(), 'Gear', 'Coach prompt', 'Road grade(%)', 'A/C', ...extraP.map(p => PIDS[p].name)].join(',');
+      header = ['GPS Time', 'Device Time', 'Longitude', 'Latitude', 'GPS Speed (Meters/second)', 'Altitude', 'Bearing', 'GPS Accuracy(m)', ...COLS(), 'Gear', 'Coach prompt', 'Road grade(%)', 'A/C', 'Acceleration Sensor(X axis)(g)', 'Acceleration Sensor(Y axis)(g)', 'Acceleration Sensor(Z axis)(g)', 'Gyro X(rad/s)', 'Gyro Y(rad/s)', 'Gyro Z(rad/s)', 'Grade trusted', 'Grade raw(%)', ...extraP.map(p => PIDS[p].name)].join(',');
       csvOut += header + '\n'; emit({ type: 'trip', start, file: tripFileName(start) });
     }
     const g = GEO, d = new Date(clock());
@@ -81,7 +83,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
     const C = coach.C, GR = coach.GR;
     csvOut += [gt, dv, vfmt(g?.longitude, 7), vfmt(g?.latitude, 7), vfmt(g?.speed, 2), vfmt(g?.altitude, 1), vfmt(g?.heading, 0), vfmt(g?.accuracy, 0),
       vfmt(V.rpm, 0), vfmt(V.spd, 0), vfmt(V.tps, 1), vfmt(V.load, 1), vfmt(V.maf, 2), vfmt(V.map, 0), vfmt(V.ect, 0), vfmt(V.iat, 0), vfmt(V.vbat, 2),
-      o.g || '-', C.prompt ? C.prompt.dir + C.prompt.to : '-', GR.src ? vfmt(o.G, 1) : '-', lastF.ac ? 1 : 0, ...extraP.map(p => vfmt(X[p], 3))].join(',') + '\n';
+      o.g || '-', C.prompt ? C.prompt.dir + C.prompt.to : '-', GR.src ? vfmt(o.G, 1) : '-', lastF.ac ? 1 : 0, ...accNow(), ...(GYRO ? GYRO.map(v => vfmt(v, 3)) : ['-', '-', '-']), GR.ok ? 1 : 0, vfmt(GR.raw, 1), ...extraP.map(p => vfmt(X[p], 3))].join(',') + '\n';
     rows.push(1);
   }
 
@@ -90,6 +92,8 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
   const api = {};
   api.gps = c => { GEO = c && isFinite(c.latitude) ? c : null; coach.setGeo(GEO); };
   api.motion = (x, y, z, t) => coach.motion(x, y, z, t ?? now);
+  let GYRO = null;
+  api.gyro = (x, y, z, t) => { GYRO = [x, y, z]; coach.gyro(x, y, z, t ?? now); };
   api.setNow = t => { now = t; };
 
   // ---- coach tick (after each fresh rpm/speed) ----
@@ -107,7 +111,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
       }
     }
     record(o);
-    lastO = { ...o, f: lastF, rs: { ...RS }, vid, car: vehicle?.name || null, km: T.km, L: T.L, now, V: { ...V }, P: coach.C.prompt ? { dir: coach.C.prompt.dir, to: coach.C.prompt.to } : null, grSrc: coach.GR.src || null, tripStart: T.start, ectRange: coach.profile.ect, wall: clock() };
+    lastO = { ...o, f: lastF, rs: { ...RS }, vid, car: vehicle?.name || null, km: T.km, L: T.L, now, V: { ...V }, P: coach.C.prompt ? { dir: coach.C.prompt.dir, to: coach.C.prompt.to } : null, grSrc: coach.GR.src || null, grOk: !!coach.GR.ok, tripStart: T.start, ectRange: coach.profile.ect, wall: clock() };
     return lastO;
   }
 
@@ -166,7 +170,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
     if (addSupported(s0, 1, 0x00, SUP)) { const s1 = yield* tryCmd('0120'); if (addSupported(s1, 1, 0x20, SUP)) { const s2 = yield* tryCmd('0140'); if (addSupported(s2, 1, 0x40, SUP)) { const s3 = yield* tryCmd('0160'); if (addSupported(s3, 1, 0x60, SUP)) { const s4 = yield* tryCmd('0180'); if (addSupported(s4, 1, 0x80, SUP)) { const s5 = yield* tryCmd('01A0'); addSupported(s5, 1, 0xA0, SUP); } } } } }
     const tp = SUP.has('11') ? '11' : SUP.has('45') ? '45' : null;
     FAST = ['0C', '0D', tp, SUP.has('04') ? '04' : null, SUP.has('10') ? '10' : SUP.has('0B') ? '0B' : null].filter(Boolean);
-    SLOW = HEALTH.filter(p => SUP.has(p) && PIDS[p]);
+    SLOW = HEALTH.filter(p => SUP.has(p) && PIDS[p] && !FAST.includes(p));
     if (!SUP.has('10') && SUP.has('0B') && !SLOW.includes('0F')) SLOW.push('0F');
     LOGGED = [...FAST, ...SLOW];
     // probe: several PIDs in one request (CAN allows up to 6)
@@ -252,7 +256,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
   api.drainEvents = () => events.splice(0, events.length);
   api.drainCsv = () => { const s = csvOut; csvOut = ''; return s; };
   api.tripInfo = () => ({ start, rows: rows.length, vid, file: start ? tripFileName(start) : null, km: coach.TRIP.km, L: coach.TRIP.L, summary: { ...coach.TRIP, rows: undefined } });
-  api.setSettings = s => Object.assign(SET, s);
+  api.setSettings = s => { Object.assign(SET, s); coach.setOptions({ hillHints: !!SET.hillHints }); };
   api.setVehicles = list => { vehicles = list; if (vid) useVehicle(vid, 'refresh'); };
   api.vehicle = () => vid;
   api.coach = coach;

@@ -66,6 +66,7 @@ public class ObdPlugin extends Plugin {
         r.put("overlay", BubbleOverlay.allowed(ctx()));
         r.put("bubble", ObdService.prefs(ctx()).getBoolean("bubble", false));
         r.put("samsung", "samsung".equalsIgnoreCase(Build.MANUFACTURER));
+        r.put("sound", ObdService.prefs(ctx()).getString("sound", "tone"));
         r.put("triggerDevice", ObdService.prefs(ctx()).getString("triggerDevice", null));
         r.put("triggerCharging", ObdService.prefs(ctx()).getBoolean("triggerCharging", false));
         r.put("sdk", Build.VERSION.SDK_INT);
@@ -220,6 +221,19 @@ public class ObdPlugin extends Plugin {
     @PluginMethod
     public void setAutoStart(PluginCall call) {
         ObdService.prefs(ctx()).edit().putString("triggerDevice", call.getString("device")).putBoolean("triggerCharging", call.getBoolean("charging", false)).apply();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setSound(PluginCall call) {
+        ObdService.prefs(ctx()).edit().putString("sound", call.getString("mode", "tone")).apply();
+        call.resolve();
+    }
+
+    /** Plays a sample cue so the driver can hear (and set the volume of) the chosen sound. */
+    @PluginMethod
+    public void testSound(PluginCall call) {
+        new CueSound(ctx()).play(call.getString("mode", "tone"), call.getBoolean("up", true), call.getInt("to", 3));
         call.resolve();
     }
 

@@ -10,4 +10,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ObdPlugin.class);
         super.onCreate(savedInstanceState);
     }
+
+    @Override
+    public void onResume() { super.onResume(); ObdService.appVisible = true; }
+
+    @Override
+    public void onPause() { ObdService.appVisible = false; super.onPause(); }
 }

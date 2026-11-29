@@ -11,7 +11,7 @@ const has = fs.existsSync(DIR + 'oldcoach_expected.json');
   const prof = has ? JSON.parse(fs.readFileSync(DIR + 'coach_profile.json', 'utf8')) : {};
   for (const [log, e] of Object.entries(exp)) {
     it(log, () => {
-      const coach = createCoach({ profile: prof, simulatedMotion: true });
+      const coach = createCoach({ profile: prof, simulatedMotion: true, robustGrade: false });
       const L = parseLog(fs.readFileSync(DIR + log, 'utf8'));
       for (const _ of replaySteps(coach, L)) { /* run to the end */ }
       const T = coach.TRIP;

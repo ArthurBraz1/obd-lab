@@ -108,9 +108,12 @@ function renderPicker(){const q=$('#sigSearch').value.toLowerCase(),ks=keysOf(cu
  const by={};ks.forEach(k=>{const g=CAT[k.replace(/_\d+$/,'')]?.g||'Other';(by[g]=by[g]||[]).push(k)});
  $('#picker').innerHTML=GROUPS.filter(g=>by[g]).map(g=>`<div class="grp">${g}</div><div class="chips">${by[g].map(k=>`<button class="chip" data-k="${esc(k)}" aria-pressed="${SEL.includes(k)}">${esc(lab(k))}${cur.signals[k].derived?' *':''}</button>`).join('')}</div>`).join('')+'<p class="note">* computed by the app. Up to 8 at once.</p>'}
 function renderCharts(){if(!SEL.length||!SEL.some(k=>cur.signals[k]))SEL=preKeys(cur,CHSEL);SEL=SEL.filter(k=>cur.signals[k]);renderPicker();
- $('#chPresets').innerHTML=CHP.map(p=>{const n=p.keys.filter(a=>a.some(k=>cur.signals[k])).length;return `<button class="chip" type="button" data-ch="${p.id}" aria-pressed="${p.id===CHSEL}"${n<2?' disabled title="This log lacks the signals for this view"':''}>${esc(p.name)}</button>`}).join('');
+ $('#chPresets').innerHTML=CHP.map(p=>{const n=p.keys.filter(a=>a.some(k=>cur.signals[k])).length;return `<button class="chip" type="button" data-ch="${p.id}" aria-pressed="${p.id===CHSEL}"${n<2?` aria-disabled="true" data-na="${esc(naText(p.keys))}" title="This log lacks the signals for this view"`:''}>${esc(p.name)}</button>`}).join('');
  {const p=chpById(CHSEL),miss=p.keys.filter(a=>!a.some(k=>cur.signals[k])).map(a=>CAT[a[0]]?.l||a[0]);$('#chInfo').innerHTML=guideHTML(p,miss.length?`Not in this log: ${esc(miss.join(', '))}. Add them in your OBD app for the full view.`:'')}
  drawStack($('#tsChart'),cur,SEL,{smooth:+$('#smooth').value,shade:$('#shade').value,cmp:SESS.find(s=>s.id===cmpId),range:RANGE,onRange:r=>{RANGE=r;$('#rangeNote').textContent=r?`Range: ${fmt(r[0],1)}–${fmt(r[1],1)} min (Statistics → “Zoomed range”)`:'Range: whole log'}})}
+// "this view needs …" message for a preset the open log can't draw
+function naText(groups){const miss=groups.filter(a=>!(a||[]).some(k=>k==='__t'||cur?.signals?.[k]||cur?.grid?.[k])).map(a=>CAT[a[0]]?.l||a[0]);
+ return `This log has no ${miss.join(' or ')||'data for this view'}, so this view can't be drawn.${miss.some(m=>/manifold|MAP/i.test(m))?' Drives recorded by the phone app before the 29 Nov update logged airflow (MAF) only; newer ones log manifold pressure too.':''}`}
 const XYP=[
  {id:"thermo",name:"Thermostat check",x:["__t"],y:["ect"],c:["speed"],f:["running"],v:"pts",what:"Whether the engine reaches and holds its working temperature. A thermostat stuck open keeps the ECU enriching the mixture, with no fault code.",expect:"A steady rise to about 90 °C within 5–10 minutes of driving, then a flat line in the healthy range at any speed.",look:["A plateau below ~85 °C: thermostat stuck or opening early.","Temperature dropping where the colour shows high speed: more airflow over a radiator the thermostat should be shutting off.","A very slow rise (over 15 minutes): thermostat partly open, or the coolant sensor reading low."]},
  {id:"trimmap",name:"Trim map: air leak vs fuel supply",x:["rpm"],y:["map","maf","load"],c:["trim_total","ltft1","stft1"],f:["closed","running"],v:"map",what:"Where in the rpm and load range the ECU is correcting the mixture.",expect:"Pale cells close to 0 % everywhere.",look:["Red (adding fuel) only at low rpm and low MAP, i.e. idle: unmetered air, typically a vacuum leak.","Red growing with load: fuel delivery can’t keep up (pump, filter, pressure).","Blue (removing fuel) everywhere: too much fuel overall: fuel pressure, a leaking injector or a sensor reading wrong."]},
@@ -140,7 +143,7 @@ function renderXY(){const ks=keysOf(cur);const xs=['__t',...ks];const keep=(el,d
  const xv=keep($('#xS'),cur.signals.rpm?'rpm':ks[0]),yv=keep($('#yS'),cur.signals.map?'map':ks[1]||ks[0]),cv=$('#cS').value&&ks.includes($('#cS').value)?$('#cS').value:(cur.signals.load?'load':'');
  fillSel($('#xS'),xs,xv);fillSel($('#yS'),xs,yv);fillSel($('#cS'),ks,cv,'<option value="">None (count)</option>');
  if(!$('#xyF').options.length)$('#xyF').innerHTML=Object.entries(FILTERS).map(([k,v])=>`<option value="${k}"${k==='running'?' selected':''}>${v}</option>`).join('');
- $('#xyPresets').innerHTML=XYP.map(p=>{const ok=pickK(cur,p.x)!=null&&pickK(cur,p.y)!=null;return `<button class="chip" type="button" data-xy="${p.id}" aria-pressed="${p.id===XYSEL}"${ok?'':' disabled title="This log lacks the signals for this view"'}>${esc(p.name)}</button>`}).join('');
+ $('#xyPresets').innerHTML=XYP.map(p=>{const ok=pickK(cur,p.x)!=null&&pickK(cur,p.y)!=null;return `<button class="chip" type="button" data-xy="${p.id}" aria-pressed="${p.id===XYSEL}"${ok?'':` aria-disabled="true" data-na="${esc(naText([p.x,p.y]))}" title="This log lacks the signals for this view"`}>${esc(p.name)}</button>`}).join('');
  if(!XYSEL){$('#xyInfo').innerHTML='<h3>Pick a diagnostic view</h3><p>Each view sets X, Y, colour, filter and view type for one specific check, and explains what a healthy car looks like and what points to a problem.</p><p class="note">Greyed views need signals this log doesn’t have.</p>';drawXY()}else applyXY(XYSEL)}
 function drawXY(){const el=$('#xyChart');if(!okPlot(el))return;const G=cur.grid,xk=$('#xS').value,yk=$('#yS').value,ck=$('#cS').value,mode=$('#xyM').value,m=filterMask(cur,$('#xyF').value);
  const X=xk==='__t'?Float64Array.from(G.t,t=>t/60):G[xk],Y=yk==='__t'?Float64Array.from(G.t,t=>t/60):G[yk],Cc=ck?G[ck]:null;if(!X||!Y){Plotly.purge(el);return}
@@ -189,7 +192,8 @@ function renderSessions(){$('#sessList').innerHTML=SESS.map(s=>`<div class="chk"
 let TAB='overview';
 function renderCurrentTab(){if(!cur)return;syncSess();if(EXTRA_TABS.includes(TAB))return renderExtras(TAB);({overview:renderOverview,charts:renderCharts,xy:renderXY,stats:renderStats,fuel:renderFuel,ask:renderAsk,reference:renderRef,map:renderMap,coach:renderCoach,vehicles:renderGarage,logs:()=>{renderLogs();renderSessions();listCloud()}})[TAB]?.()}
 function showTab(t){if(!document.getElementById('p-'+t))t='overview';TAB=t;$$('.tab').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));$$('.panel').forEach(p=>p.hidden=p.id!=='p-'+t);renderCurrentTab()}
-$$('.tab').forEach(b=>b.onclick=()=>{if(location.hash.slice(1)===b.dataset.t)showTab(b.dataset.t);else location.hash=b.dataset.t});
+// one handler on the tab bar, so tabs added later (Health, Fill-ups, Learning…) work too
+document.querySelector('nav.tabs').addEventListener('click',e=>{const b=e.target.closest('.tab[data-t]');if(!b)return;if(location.hash.slice(1)===b.dataset.t)showTab(b.dataset.t);else location.hash=b.dataset.t});
 addEventListener('hashchange',()=>showTab(location.hash.slice(1)));
 
 /* ---------- loading files ---------- */
@@ -204,12 +208,12 @@ addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e
 $('#sessSel').onchange=e=>{cur=SESS.find(s=>s.id===e.target.value);SEL=[];RANGE=null;stSel=null;if(cmpId===cur.id)cmpId='';renderAll()};
 
 /* ---------- control events ---------- */
-$('#chPresets').onclick=e=>{const b=e.target.closest('[data-ch]');if(!b||b.disabled)return;CHSEL=b.dataset.ch;const p=chpById(CHSEL);SEL=preKeys(cur,CHSEL);if(p.shade)$('#shade').value=p.shade;$('#smooth').value=String(p.smooth||0);renderCharts()};
+$('#chPresets').onclick=e=>{const b=e.target.closest('[data-ch]');if(!b)return;if(b.dataset.na){toast(b.dataset.na);return}CHSEL=b.dataset.ch;const p=chpById(CHSEL);SEL=preKeys(cur,CHSEL);if(p.shade)$('#shade').value=p.shade;$('#smooth').value=String(p.smooth||0);renderCharts()};
 ['#smooth','#shade'].forEach(s=>$(s).onchange=renderCharts);$('#cmpSel').onchange=e=>{cmpId=e.target.value;renderCharts()};
 $('#sigSearch').oninput=renderPicker;$('#clearSel').onclick=()=>{SEL=[];drawStack($('#tsChart'),cur,[],{});renderPicker()};
 $('#picker').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const k=b.dataset.k;if(SEL.includes(k))SEL=SEL.filter(x=>x!==k);else{if(SEL.length>=8){toast('Up to 8 signals at once.');return}SEL.push(k)}renderCharts()};
 ['#xS','#yS','#cS','#xyF','#xyM'].forEach(s=>$(s).onchange=drawXY);
-$('#xyPresets').onclick=e=>{const b=e.target.closest('[data-xy]');if(!b||b.disabled)return;applyXY(b.dataset.xy)};
+$('#xyPresets').onclick=e=>{const b=e.target.closest('[data-xy]');if(!b)return;if(b.dataset.na){toast(b.dataset.na);return}applyXY(b.dataset.xy)};
 $('#stF').onchange=renderStats;$('#stCmp').onchange=renderStats;$('#stTable').onclick=e=>{const r=e.target.closest('tr[data-k]');if(!r)return;stSel=r.dataset.k;$$('#stTable tr.sel').forEach(x=>x.classList.remove('sel'));r.classList.add('sel');drawHist()};
 const rebuildVeh=vid=>{SESS.forEach(s=>{if(s.vid===vid)rebuild(s)});renderHero();renderChecks()};
 const setVehForLog=vid=>{if(!GAR[vid])return;cur.vid=vid;cur.eth=GAR[vid].eth??cur.eth;ls.set('obdlab.lastVid',vid);rebuild(cur);markDirty(cur);SEL=[];renderAll()};

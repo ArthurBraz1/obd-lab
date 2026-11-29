@@ -48,7 +48,7 @@ nav.bar button[aria-current=page]{color:var(--act);box-shadow:inset 0 3px 0 var(
 .alert{border-left:5px solid var(--bad)}
 details summary{cursor:pointer;font-weight:600}
 /* ---- drive screen ---- */
-#drive{position:fixed;inset:0;padding:0;display:grid;grid-template-rows:auto auto 1fr auto auto;background:var(--bg);overflow:hidden}
+#drive{position:fixed;inset:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr auto auto;background:var(--bg);overflow:hidden}
 #leds{display:grid;grid-template-columns:repeat(12,1fr);gap:5px;padding:10px 12px 0}
 #leds b{height:22px;border-radius:5px;background:var(--off);transition:background .08s}
 #leds b.g{background:var(--up)}#leds b.y{background:var(--down)}#leds b.r{background:var(--bad)}
@@ -76,7 +76,7 @@ details summary{cursor:pointer;font-weight:600}
 #btnStop{min-height:38px;padding:6px 12px}
 body.moving #btnStop{display:none}
 @media (orientation:landscape){
- #drive{grid-template-columns:1.25fr 1fr;grid-template-rows:auto auto 1fr auto}
+ #drive{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);grid-template-rows:auto auto 1fr auto}
  #leds{grid-column:1/-1}.top{grid-column:1/-1}
  #gauge{grid-row:3/5}#gauge svg{width:min(58vw,74vh)}#gear{font-size:min(44vh,26vw)}
  #msg{grid-column:2;align-self:end;margin:0 14px 0 0}

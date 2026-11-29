@@ -342,7 +342,7 @@ async function routeMap(ctx) {
   if (P.length < 10) return;
   const x0 = Math.min(...P.map(p => p[0])), x1 = Math.max(...P.map(p => p[0])), y0 = Math.min(...P.map(p => p[1])), y1 = Math.max(...P.map(p => p[1])), k = Math.cos(((y0 + y1) / 2) * Math.PI / 180);
   const W = 320, sx = (x1 - x0) * k, sy = y1 - y0, sc = (W - 20) / Math.max(sx, sy, 1e-6), H = Math.max(120, sy * sc + 20);
-  const X = p => 10 + (p[0] - x0) * k * sc, Y = p => H - 10 - (p[1] - y0) * sc;
+  const ox = (W - 20 - sx * sc) / 2, oy = (H - 20 - sy * sc) / 2, X = p => 10 + ox + (p[0] - x0) * k * sc, Y = p => H - 10 - oy - (p[1] - y0) * sc;
   const col = e => !isFinite(e) ? 'var(--mut)' : e > 16 ? 'var(--up)' : e > 10 ? 'var(--down)' : 'var(--bad)';
   let seg = ''; for (let i = 1; i < P.length; i++) seg += `<line x1="${X(P[i - 1]).toFixed(1)}" y1="${Y(P[i - 1]).toFixed(1)}" x2="${X(P[i]).toFixed(1)}" y2="${Y(P[i]).toFixed(1)}" stroke="${col(P[i][2])}" stroke-width="4" stroke-linecap="round"/>`;
   box.innerHTML = `<h2>Route</h2><svg viewBox="0 0 ${W} ${H.toFixed(0)}" role="img" aria-label="Route coloured by fuel efficiency">${seg}</svg><div class="legend"><span style="color:var(--up)">over 16 km/L</span><span style="color:var(--down)">10–16</span><span style="color:var(--bad)">under 10</span></div>`;

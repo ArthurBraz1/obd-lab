@@ -68,3 +68,18 @@ describe('vehicle detection', () => {
     expect(g.vid).toBe('a'); expect(g.confident).toBe(true);
   });
 });
+
+describe('drives recorded on the phone show up on the computer', () => {
+  it('lists them after sync and marks them local once opened', async () => {
+    const drive = memoryRemote();
+    const phone = new Store({ local: memoryLocal(), remote: drive }), pc = new Store({ local: memoryLocal(), remote: drive });
+    await phone.saveVehicle({ id: 'car-a', name: 'Test car A' });
+    await phone.addLog('car-a', 'trackLog-2026-Nov-29_11-25-07.csv', 'a,b\n1,2\n', { start: 1 });
+    await phone.sync(); await pc.sync();
+    let L = await pc.logs('car-a');
+    expect(L.map(m => [m.name, m.remoteOnly])).toEqual([['trackLog-2026-Nov-29_11-25-07.csv', true]]);
+    expect(await pc.logText('car-a', L[0].name)).toBe('a,b\n1,2\n');
+    L = await pc.logs('car-a');
+    expect(L[0].remoteOnly).toBe(false);
+  });
+});

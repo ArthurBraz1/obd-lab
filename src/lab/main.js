@@ -324,14 +324,23 @@ $('#copyPack').onclick=async()=>{try{await navigator.clipboard.writeText(preambl
 
 /* ---------- logs in Google Drive (per car) ---------- */
 const r4=x=>isFinite(x)?+(+x).toPrecision(4):null;
-async function saveCloud(){const b=$('#saveCloud');b.disabled=true;b.textContent='Syncing…';try{const st=await syncNow();await refreshGarage();toast(`Google Drive synced · ${st.up} sent, ${st.down} received`);$('#driveBtn').textContent='Sync'}catch(e){toast('Drive sync failed: '+(e?.message||e))}b.disabled=false;b.textContent='Sync with Google Drive';listCloud()}
+async function saveCloud(){const b=$('#saveCloud'),db=$('#driveBtn');b.disabled=true;b.textContent='Syncing…';db.disabled=true;db.textContent='Syncing…';
+ try{const st=await syncNow();await refreshGarage();$('#driveBtn').textContent='Sync';
+  // open the drives that arrived from the phone (or another computer) and aren't open yet: newest first
+  const fresh=[];for(const vid of Object.keys(GAR)){if(vid==='demo')continue;for(const m of await store.logs(vid))if(m.remoteOnly&&!SESS.some(x=>x.vid===vid&&x.storeName===m.name))fresh.push([vid,m.name,logStart(m.name,m.addedAt,0)])}
+  fresh.sort((a,b)=>b[2]-a[2]);let n=0,last=null;db.textContent='Opening new drives…';
+  for(const [vid,name] of fresh.slice(0,6)){try{last=await openStoredLog(vid,name,true);n++}catch(e){console.warn(e)}}
+  if(n){SESS=SESS.filter(x=>!x.synthetic);cur=SESS.reduce((a,x)=>!a||x.created>a.created?x:a,null)||last;syncSess();SEL=[];RANGE=null;renderAll();location.hash='overview';toast(`Synced · opened ${n} new drive${n>1?'s':''}: ${cur.name} is on screen.${fresh.length>6?` ${fresh.length-6} older ones are in Logs.`:''}`)}
+  else toast(`Google Drive synced · ${st.up} sent, ${st.down} received · nothing new to open`)}
+ catch(e){toast('Drive sync failed: '+(e?.message||e))}
+ b.disabled=false;b.textContent='Sync with Google Drive';db.disabled=false;db.textContent='Sync';listCloud()}
 async function listCloud(){const el=$('#cloudList');const vids=Object.keys(GAR).filter(v=>v!=='demo');if(!vids.length){el.innerHTML='<p class="note">Add your cars in Vehicles first.</p>';return}
  const parts=[];for(const vid of vids){const L=await store.logs(vid);const others=vids.filter(x=>x!==vid);
   parts.push(`<h3 style="margin:14px 0 6px">${esc(GAR[vid].name)} <span class="note">· ${L.length} log${L.length===1?'':'s'}</span></h3>`+(L.map(m=>{const d=new Date(m.start||m.addedAt);
    return`<div class="chk" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between"><div><b>${esc(m.name)}</b><div class="note">${isNaN(d)?'':d.toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}${m.km?' · '+fmt(m.km,1)+' km':''}${m.kml?' · '+fmt(m.kml,1)+' km/L':''}${m.remoteOnly?' · in Drive':''}</div></div><div class="row"><button class="btn" data-c="open" data-v="${esc(vid)}" data-n="${esc(m.name)}">Open</button><button class="btn" data-c="dl" data-v="${esc(vid)}" data-n="${esc(m.name)}">Download</button>${others.length?`<select data-c="move" data-v="${esc(vid)}" data-n="${esc(m.name)}" aria-label="Move to another car"><option value="">Move to…</option>${others.map(o=>`<option value="${esc(o)}">${esc(GAR[o].name)}</option>`).join('')}</select>`:''}</div></div>`}).join('')||'<p class="note">None yet.</p>'))}
  el.innerHTML=parts.join('')}
 async function openStoredLog(vid,name,quiet){const txt=await store.logText(vid,name);if(txt==null)throw new Error('not available offline');const P=parseText(txt);const st=(await logSettings(vid))[name]||{};
- const S=makeSession(name.replace(/\.(csv|txt|tsv)$/i,''),P.format,P.sigs,{vid,eth:st.eth,map:st.map});S.storeName=name;S.chat=st.chat||[];S.created=(await store.logs(vid)).find(m=>m.name===name)?.start||S.created;
+ const S=makeSession(name.replace(/\.(csv|txt|tsv)$/i,''),P.format,P.sigs,{vid,eth:st.eth,map:st.map});S.storeName=name;S.chat=st.chat||[];{const m=(await store.logs(vid)).find(m=>m.name===name);S.created=m?.start||logStart(name,m?.addedAt,S.duration)}
  SESS=SESS.filter(s=>!s.synthetic&&!(s.vid===vid&&s.storeName===name));SESS.push(S);cur=S;syncSess();if(!quiet){SEL=[];RANGE=null;renderAll()}return S}
 $('#saveCloud').onclick=()=>saveCloud();$('#refreshCloud').onclick=listCloud;
 $('#cloudList').onclick=async e=>{const b=e.target.closest('button[data-c]');if(!b)return;const vid=b.dataset.v,name=b.dataset.n;

@@ -150,6 +150,7 @@ export class Store {
     if (!m?.remoteId || !this.remote) return null;
     const txt = await this.remote.read(m.remoteId);
     await this.local.set(`log:${vid}:${name}`, txt);
+    await this.local.set(`logmeta:${vid}:${name}`, { ...m, remoteOnly: false, downloadedAt: now() });
     return txt;
   }
   async moveLog(fromVid, toVid, name) {          // fix a wrong car assignment

@@ -18,6 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - run: npm test
       - run: npm run build:web
         env: { BUILD_ID: "web-${{ github.run_number }}" }
       - uses: actions/upload-pages-artifact@v3

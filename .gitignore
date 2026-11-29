@@ -12,3 +12,6 @@ android/local.properties
 android/.idea/
 android/capacitor-cordova-android-plugins/build/
 .DS_Store
+
+# owner's real logs and vehicle profiles: never committed
+tests/private/

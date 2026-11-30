@@ -678,3 +678,28 @@ Syncing…	Sincronizando…
 Opening new drives…	Abrindo viagens novas…
 no new drives	nenhuma viagem nova
 Drawing graphs {n}/{n}…	Desenhando gráficos {n}/{n}…
+Routes	Rotas
+Way	Caminho
+Stops	Paradas
+Idle min	Min parado
+Drives are grouped by where they start and end, then by the path taken. For each regular trip you see what each way you've driven costs, so you can pick the cheapest one.	As viagens são agrupadas por onde começam e terminam, e depois pelo caminho feito. Para cada trajeto frequente você vê quanto custa cada caminho que já fez, para escolher o mais barato.
+Fuel figures are estimates until you log two fill-ups	Os números de combustível são estimativas até você registrar dois abastecimentos
+Only one way driven so far. Try another way next time and it will be compared here.	Até agora só um caminho foi feito. Experimente outro da próxima vez e ele será comparado aqui.
+You already drive the cheapest way	Você já faz o caminho mais barato
+Route 1 is the cheapest	O caminho 1 é o mais barato
+Departure time matters here	O horário de saída faz diferença aqui
+Values are medians over the drives of each way. Stops and idle time are where city fuel goes: a way with fewer lights often wins even if it's a bit longer.	Os valores são medianas das viagens de cada caminho. Paradas e tempo parado são onde o combustível vai na cidade: um caminho com menos semáforos costuma ganhar mesmo sendo um pouco mais longo.
+Round trip	Ida e volta
+Start/end	Início/fim
+Start	Início
+End	Fim
+Route {n}	Caminho {n}
+Trip {n} · {n} drives · about {n} km	Trajeto {n} · {n} viagens · cerca de {n} km
+Trip {n} · {n} drive · about {n} km	Trajeto {n} · {n} viagem · cerca de {n} km
+Round trip {n} · {n} drives · about {n} km	Ida e volta {n} · {n} viagens · cerca de {n} km
+Round trip {n} · {n} drive · about {n} km	Ida e volta {n} · {n} viagem · cerca de {n} km
+Trips driven once so far	Trajetos feitos só uma vez até agora
+Repeat one of these (by the same or another way) and it gets its own comparison above.	Repita um destes (pelo mesmo caminho ou por outro) e ele ganha sua própria comparação acima.
+No trip repeated yet.	Nenhum trajeto repetido ainda.
+Once you drive the same trip twice (say home → university), its routes are compared here.	Quando você fizer o mesmo trajeto duas vezes (por exemplo casa → universidade), os caminhos são comparados aqui.
+(round trip)	(ida e volta)

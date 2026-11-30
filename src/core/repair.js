@@ -7,7 +7,23 @@ import { bestGearFit } from './store.js';
 
 export const IDLE_MAP_KPA = 28;   // typical warm-idle manifold pressure of a small petrol engine
 
-export function repairCsv(text, { kmh1000 = [] } = {}) {
+const cols = text => { const lines = text.split(/\r?\n/), H = (lines[0] || '').split(','); return { lines, H, col: re => H.findIndex(h => re.test(h)) }; };
+// median manifold pressure at a warm idle (null if the log has too little idle)
+export function idleMap(text) {
+  const { lines, col } = cols(text), iMap = col(/^Intake Manifold Pressure/), iRpm = col(/^Engine RPM/), iSpd = col(/^Speed \(OBD\)/), iEct = col(/^Engine Coolant Temperature/);
+  if (iMap < 0 || iRpm < 0 || iSpd < 0) return null;
+  const v = [];
+  for (const l of lines.slice(1)) { const r = l.split(','), m = parseFloat(r[iMap]), n = parseFloat(r[iRpm]), s = parseFloat(r[iSpd]), e = parseFloat(r[iEct]); if (s === 0 && n > 500 && n < 1100 && !(e <= 60) && isFinite(m)) v.push(m); }
+  if (v.length < 10) return null; v.sort((a, b) => a - b); return v[v.length >> 1];
+}
+// multiply the MAP column (used to undo an earlier correction)
+export function scaleMapColumn(text, f) {
+  const { lines, col } = cols(text), i = col(/^Intake Manifold Pressure/); if (i < 0) return text;
+  return lines.map((l, k) => { if (!k || !l) return l; const r = l.split(','), v = parseFloat(r[i]); if (isFinite(v)) r[i] = String(+(v * f).toFixed(3)); return r.join(','); }).join('\n');
+}
+
+// mapScale: the ECU's own factor (PID 4F), when known · idleRef: this car's warm-idle MAP from logs that were right
+export function repairCsv(text, { kmh1000 = [], mapScale = 0, idleRef = 0 } = {}) {
   const lines = text.split(/\r?\n/); const head = lines[0] || '';
   if (!/Coach prompt/.test(head)) return { text, changed: false, fixes: [] };   // only the app's own logs
   const H = head.split(','), col = re => H.findIndex(h => re.test(h));
@@ -19,7 +35,7 @@ export function repairCsv(text, { kmh1000 = [] } = {}) {
   if (iMap >= 0 && iRpm >= 0 && iSpd >= 0) {
     const idle = rows.filter(r => num(r, iSpd) === 0 && num(r, iRpm) > 500 && num(r, iRpm) < 1100 && !(num(r, iEct) <= 60)).map(r => num(r, iMap)).filter(isFinite).sort((a, b) => a - b);
     const m = idle[idle.length >> 1];
-    if (idle.length >= 10 && m > 0 && m < 15) { k = IDLE_MAP_KPA / m; fixes.push(`manifold pressure ×${k.toFixed(2)}`); }
+    if (idle.length >= 10 && m > 0 && m < 15) { k = mapScale > 1 ? mapScale : (idleRef >= 15 ? idleRef : IDLE_MAP_KPA) / m; fixes.push(`manifold pressure ×${k.toFixed(2)}`); }
   }
   // gears: only when the whole column is empty (the car wasn't known), and the gearing is
   let K = null;

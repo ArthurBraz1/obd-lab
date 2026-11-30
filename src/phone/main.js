@@ -325,6 +325,8 @@ async function finishNativeDrive() {
   else { renderHome(); show('home'); }
 }
 async function saveTrip(vid, file, text, info) {
+  // remember the ECU's manifold-pressure factor for this car (used to correct drives recorded before it was read)
+  if (info.mapScale > 1) { const v = await store.vehicle(vid); if (v && Math.abs((v.mapScale || 0) - info.mapScale) > 0.01) { v.mapScale = info.mapScale; await store.saveVehicle(v); } }
   const P = parseText(text), S = makeSession(file.replace(/\.csv$/, ''), P.format, P.sigs, { vid });
   if (!info.sum && info.summary) { const car = CARS.find(c => c.id === vid); info.sum = summarize(info.summary, S.duration / 60, { lug: PROF.lug?.rpm, ect: PROF.ect, price: car?.price || 0 }); }
   await store.addLog(vid, file, text, { start: info.start, durationMin: S.duration / 60, km: info.km, kml: info.L > 0.01 ? info.km / info.L : null, source: 'phone', remoteId: info.remoteId, score: info.sum?.score ?? null, cost: info.sum?.cost ?? null, sum: info.sum || null, summary: info.summary || null });

@@ -342,6 +342,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
       if (store?.set && ghN > 50) store.set('gearhist:' + vid, ghMerge(store.get('gearhist:' + vid, {}), GH));
     }
     info.provisional = provisional;
+    if (mapScale > 1 && !mapEst) info.mapScale = +mapScale.toFixed(3);   // the ECU's own manifold-pressure factor (PID 4F)
     return info;
   };
   return api;

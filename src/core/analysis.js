@@ -199,7 +199,7 @@ function fixBaro(S){const b=S.signals.baro;if(!b)return;let ok=0;for(let i=0;i<b
 // A warm idle is ~25–40 kPa on any running engine, so a median under 15 kPa means the log needs rescaling.
 function fixMapScale(S){const G=S.grid;S.mapFix=null;if(!G.map||!G.rpm||!G.speed)return;const v=[];
  for(let i=0;i<G.t.length;i++)if(G.speed[i]<1&&G.rpm[i]>500&&G.rpm[i]<1100&&(!G.ect||G.ect[i]>60)&&isFinite(G.map[i]))v.push(G.map[i]);
- if(v.length<10)return;v.sort((a,b)=>a-b);const m=v[v.length>>1];if(!(m>0&&m<15))return;const k=+(28/m).toFixed(2);
+ if(v.length<10)return;v.sort((a,b)=>a-b);const m=v[v.length>>1];if(!(m>0&&m<15))return;const k=+(S.profile?.mapScale>1?S.profile.mapScale:28/m).toFixed(2);
  for(let i=0;i<G.map.length;i++)G.map[i]*=k;const sg=S.signals.map;if(sg)for(let i=0;i<sg.v.length;i++)sg.v[i]*=k;S.mapFix={k,m}}
 function resample(sig,grid,maxGap,step){const out=new Float64Array(grid.length).fill(NaN),t=sig.t,v=sig.v,n=t.length;if(!n)return out;let j=0;
  for(let i=0;i<grid.length;i++){const g=grid[i];if(g<t[0]){if(t[0]-g<=maxGap/2)out[i]=v[0];continue}if(g>t[n-1]){if(g-t[n-1]<=maxGap/2)out[i]=v[n-1];continue}

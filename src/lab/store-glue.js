@@ -3,7 +3,7 @@ import { Store, indexedDbLocal, guessVehicleFromRatios } from '../core/store.js'
 import { driveRemote } from '../drive.js';
 import { getToken } from '../auth.js';
 import { gearSpeeds, GENERIC, parseText, makeSession } from '../core/analysis.js';
-import { repairCsv } from '../core/repair.js';
+import { repairCsv, idleMap, scaleMapColumn } from '../core/repair.js';
 
 export const store = new Store({ local: indexedDbLocal(), remote: driveRemote() });
 
@@ -75,20 +75,32 @@ export function logStart(name, lastModified, durationS) {
 // One pass over the stored drives recorded before a fix (scaled manifold pressure, empty Gear column, baro 0):
 // rewrites the CSV, recomputes km/L for the lists, and marks it to replace the copy in Drive at the next sync.
 // Only drives already on this device; each is checked once. Needs the analysis garage set (setGarage). Returns how many were fixed.
-export const REPAIR_V = 1;
+export const REPAIR_V = 2;   // 2: manifold scale from the ECU (or this car's healthy logs) instead of a generic idle value
 export async function repairOldLogs() {
   let fixed = 0;
   for (const v of await store.vehicles()) {
     const K = gearSpeeds({ ...JSON.parse(JSON.stringify(GENERIC)), ...v }) || v.kmh1000 || [];
-    for (const m of await store.logs(v.id)) {
-      if ((m.repairV || 0) >= REPAIR_V || m.remoteOnly) continue;
+    const logs = await store.logs(v.id);
+    // this car's real warm-idle MAP, from logs recorded correctly (e.g. after the app read the ECU's scale)
+    const refs = [];
+    for (const m of logs) { if (m.remoteOnly || m.repaired?.some(x => /manifold/.test(x))) continue; const t = await store.local.get(`log:${v.id}:${m.name}`); const i = t && /Coach prompt/.test(t.slice(0, 2000)) ? idleMap(t) : null; if (i >= 15) refs.push(i); }
+    refs.sort((a, b) => a - b); const idleRef = refs.length ? refs[refs.length >> 1] : 0;
+    const basis = v.mapScale > 1 ? 'ecu' : idleRef ? 'car' : 'generic';
+    for (const m of logs) {
+      if (m.remoteOnly) continue;
+      const old = (m.repaired || []).map(x => /manifold pressure ×([\d.]+)/.exec(x)).find(Boolean);
+      const generic = old && (m.mapBasis || 'generic') === 'generic';
+      if ((m.repairV || 0) >= REPAIR_V && !(generic && basis !== 'generic')) continue;
       try {
-        const text = await store.local.get(`log:${v.id}:${m.name}`); if (text == null) continue;
-        const r = repairCsv(text, { kmh1000: K });
+        let text = await store.local.get(`log:${v.id}:${m.name}`); if (text == null) continue;
+        // corrected before with a generic factor and now this car's own is known: undo and redo
+        if (old) { if (basis === 'generic') continue; text = scaleMapColumn(text, 1 / +old[1]); }
+        const r = repairCsv(text, { kmh1000: K, mapScale: v.mapScale || 0, idleRef });
         if (!r.changed) { await store.setLogMeta(v.id, m.name, { repairV: REPAIR_V }); continue; }
         const P = parseText(r.text), S = makeSession(m.name.replace(/\.csv$/i, ''), P.format, P.sigs, { vid: v.id }), F = S.fuel || {};
         const kml = isFinite(F.kml) ? F.kml : null, km = m.km || F.km;
-        const meta = { repairV: REPAIR_V, repaired: r.fixes, kml };
+        const meta = { repairV: REPAIR_V, repaired: [...new Set([...(m.repaired || []).filter(x => !/manifold/.test(x)), ...r.fixes])], kml };
+        if (r.fixes.some(x => /manifold/.test(x))) meta.mapBasis = basis;
         if (m.sum) meta.sum = { ...m.sum, kml: kml ?? m.sum.kml, L: kml ? km / kml : m.sum.L, cost: isFinite(F.cost) && F.cost > 0 ? F.cost : m.sum.cost };
         if (m.summary && kml) meta.summary = { ...m.summary, L: km / kml };
         if (meta.sum?.cost != null) meta.cost = meta.sum.cost;

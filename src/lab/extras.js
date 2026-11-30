@@ -3,9 +3,10 @@
 import * as Lr from '../core/learning.js';
 import * as F from '../core/features.js';
 import { describeDtc } from '../core/dtc.js';
+import { driveRoute, compareRoutes, startFromName } from '../core/routes.js';
 
-export const EXTRA_TABS = ['health', 'fillups', 'learn', 'compare', 'goals', 'diag', 'report'];
-const TITLES = { health: 'Health', fillups: 'Fill-ups', learn: 'Learning', compare: 'Compare cars', goals: 'Goals', diag: 'Diagnostics', report: 'Report' };
+export const EXTRA_TABS = ['health', 'fillups', 'learn', 'routes', 'compare', 'goals', 'diag', 'report'];
+const TITLES = { health: 'Health', fillups: 'Fill-ups', learn: 'Learning', routes: 'Routes', compare: 'Compare cars', goals: 'Goals', diag: 'Diagnostics', report: 'Report' };
 let X = null, VID = null;
 
 const day = t => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -47,7 +48,7 @@ export async function renderExtras(t) {
   if (!X) return;
   const vid = carSelect(t), el = body(t);
   if (!vid) { el.innerHTML = '<p class="note">Add your cars first (Vehicles tab).</p>'; return; }
-  try { await ({ health, fillups, learn, compare, goals, diag, report })[t](vid, el); }
+  try { await ({ health, fillups, learn, routes, compare, goals, diag, report })[t](vid, el); }
   catch (e) { console.error(e); el.innerHTML = `<p class="note">Could not build this view: ${X.esc(e.message)}</p>`; }
 }
 
@@ -167,6 +168,54 @@ async function compare(vid, el) {
    <div class="scroll"><table><thead><tr><th>Car</th><th class="n">Drives</th><th class="n">km</th><th class="n">km/L (logs)</th><th class="n">km/L (fill-ups)</th><th class="n">R$/km</th><th class="n">Idle %</th><th class="n">Eco score</th><th class="n">Median upshift</th></tr></thead><tbody>${rows.map(r => `<tr><td><b>${X.esc(r.name)}</b></td><td class="n">${r.drives}</td><td class="n">${f(r.km)}</td><td class="n">${f(r.kml)}</td><td class="n">${f(r.realKml)}</td><td class="n">${f(r.rsPerKm, 2)}</td><td class="n">${f(r.idlePct, 0)}</td><td class="n">${f(r.score, 0)}</td><td class="n">${f(r.medianUpshift, 0)} rpm</td></tr>`).join('')}</tbody></table></div>
    <div class="row" style="margin-top:10px;gap:8px">${ids.map(id => `<button class="btn" data-load="${X.esc(id)}">Analyse all logs of ${X.esc(G[id].name)}</button>`).join('')}</div>`;
   el.onclick = async e => { const b = e.target.closest('[data-load]'); if (b) { b.disabled = true; await loadAllLogs(b.dataset.load, b); renderExtras('compare'); } };
+}
+
+// ---------- Routes: which way of driving a regular trip costs the least ----------
+const RCOL = ['#2a9d8f', '#e76f51', '#3d7bd9', '#d4a017', '#8d5fd3', '#6b8e23'];
+async function routes(vid, el) {
+  const S = sessionsOf(vid), f = (v, d = 1) => X.fmt(v, d);
+  const fills = (await X.store.items(vid, 'fillups')).slice().sort((a, b) => b.at - a.at), price = +fills.find(x => x.price > 0)?.price || 0;
+  const meta = Object.fromEntries((await X.store.logs(vid)).map(m => [m.name.replace(/\.csv$/i, ''), m]));
+  const drives = S.map(s => { const G = s.grid; if (!G?.lat || !G?.lon) return null;
+    return driveRoute({ name: s.name, start: startFromName(s.name) || meta[s.name]?.start || null, lat: G.lat, lon: G.lon, t: G.t, speed: G.speed, L: s.fuel?.L, km: s.fuel?.km, idleT: s.fuel?.idleT }); }).filter(Boolean);
+  const T = compareRoutes(drives, { price });
+  const calibrated = fills.length >= 2;
+  const money = L => price ? 'R$ ' + f(L * price, 2) : f(L * 1000, 0) + ' mL';
+  const head = `<p class="note">Drives are grouped by where they start and end, then by the path taken. For each regular trip you see what each way you've driven costs, so you can pick the cheapest one. ${calibrated ? '' : '<b>Fuel figures are estimates until you log two fill-ups</b> (Fill-ups tab); the comparison between routes is still fair, since every route uses the same estimate. '}${price ? `Cost uses your last fuel price, R$ ${f(price, 2)}/L.` : 'Add a fill-up with its price to see costs in R$.'} ${allBtn('routes', vid)}</p>`;
+  if (!T.length) { el.innerHTML = head + `<p class="note">${drives.length ? 'No drives with enough fuel data yet.' : 'No open drives of this car have GPS. Open (or analyse) its logs first.'}</p>`; wireAll('routes', vid); return; }
+  const one = T.filter(t => t.n < 2), Tm = T.filter(t => t.n >= 2);
+  const cards = Tm.map((t, i) => {
+    const V = t.variants, title = `${t.loop ? 'Round trip' : 'Trip'} ${i + 1} · ${t.n} drive${t.n > 1 ? 's' : ''} · about ${f(V[0].km)} km`;
+    let verdict;
+    if (V.length > 1 && t.savePerTrip > 0.005) {
+      const k = V.indexOf(t.usual) + 1;
+      verdict = `<b>Route 1 is the cheapest</b>: ${money(t.savePerTrip)} less per trip than your usual Route ${k}, ${t.extraMin > 0.3 ? `${f(t.extraMin)} min slower` : t.extraMin < -0.3 ? `and ${f(-t.extraMin)} min faster` : 'about the same time'}.${t.recent > 1 ? ` At your ${t.recent} trips in the last 30 days that's ${money(t.savePerMonth)} a month.` : ''}`;
+    } else if (V.length > 1) verdict = `<b>You already drive the cheapest way</b> (Route 1).`;
+    else {
+      const H = V[0].hours.filter(h => h.n >= 1);
+      const lo = H.slice().sort((a, b) => a.L - b.L)[0], hi = H.slice().sort((a, b) => b.L - a.L)[0];
+      verdict = H.length > 1 && hi.L > lo.L * 1.1 ? `<b>Departure time matters here</b>: leaving around ${hi.h}h used ${money(hi.L)}, around ${lo.h}h ${money(lo.L)}.` : `Only one way driven so far. Try another way next time and it will be compared here.`;
+    }
+    const rows = V.map((v, j) => `<tr><td><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${RCOL[j % RCOL.length]};vertical-align:-1px"></span> Route ${j + 1}${v === t.usual && V.length > 1 ? ' <span class="note">(usual)</span>' : ''}</td><td class="n">${v.n}</td><td class="n">${f(v.km)}</td><td class="n">${f(v.min)}</td><td class="n">${f(v.stops, 0)}</td><td class="n">${f(v.idleMin)}</td><td class="n">${f(v.L * 1000, 0)}</td><td class="n">${f(v.kml)}</td>${price ? `<td class="n">${f(v.cost, 2)}</td>` : ''}</tr>`).join('');
+    return `<div class="card" style="margin-top:16px"><h3 style="margin:0 0 6px">${title}</h3><p style="margin:0 0 10px">${verdict}</p>
+      <div class="scroll"><table><thead><tr><th>Way</th><th class="n">Drives</th><th class="n">km</th><th class="n">min</th><th class="n">Stops</th><th class="n">Idle min</th><th class="n">mL</th><th class="n">km/L</th>${price ? '<th class="n">R$</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="plot" data-rmap="${i}" style="height:320px;margin-top:10px"></div></div>`;
+  }).join('');
+  const ones = one.length ? `<div class="card" style="margin-top:16px"><h3 style="margin:0 0 6px">Trips driven once so far</h3><p class="note" style="margin:0 0 8px">Repeat one of these (by the same or another way) and it gets its own comparison above.</p><div class="scroll"><table><thead><tr><th>Drive</th><th class="n">km</th><th class="n">min</th><th class="n">Stops</th><th class="n">mL</th><th class="n">km/L</th>${price ? '<th class="n">R$</th>' : ''}</tr></thead><tbody>${one.map(t => { const v = t.variants[0], d = t.drives[0]; return `<tr><td>${d.start ? day(d.start) + ' ' + new Date(d.start).toTimeString().slice(0, 5) : X.esc(d.name)}${t.loop ? ' <span class="note">(round trip)</span>' : ''}</td><td class="n">${f(v.km)}</td><td class="n">${f(v.min)}</td><td class="n">${f(v.stops, 0)}</td><td class="n">${f(v.L * 1000, 0)}</td><td class="n">${f(v.kml)}</td>${price ? `<td class="n">${f(v.cost, 2)}</td>` : ''}</tr>`; }).join('')}</tbody></table></div></div>` : '';
+  el.innerHTML = head + (Tm.length ? '' : `<p class="note"><b>No trip repeated yet.</b> Once you drive the same trip twice (say home → university), its routes are compared here.</p>`) + cards + ones + `<p class="note" style="margin-top:14px">Values are medians over the drives of each way. Stops and idle time are where city fuel goes: a way with fewer lights often wins even if it's a bit longer.</p>`;
+  wireAll('routes', vid);
+  if (!window.Plotly) return;
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches || document.documentElement.dataset.theme === 'dark';
+  Tm.forEach((t, i) => {
+    const div = el.querySelector(`[data-rmap="${i}"]`); if (!div) return;
+    const all = t.variants.flatMap(v => v.pts), la = all.map(p => p[0]), lo = all.map(p => p[1]);
+    const span = Math.max(Math.max(...la) - Math.min(...la), (Math.max(...lo) - Math.min(...lo)) * 0.6, 0.002);
+    const zoom = Math.max(10, Math.min(16, Math.log2(360 / span) - 1.6));
+    const tr = t.variants.map((v, j) => ({ type: 'scattermap', mode: 'lines', name: 'Route ' + (j + 1), lat: v.pts.map(p => p[0]), lon: v.pts.map(p => p[1]), line: { width: j ? 4 : 6, color: RCOL[j % RCOL.length] } }));
+    tr.push({ type: 'scattermap', mode: 'markers+text', lat: [t.a[0], t.b[0]], lon: [t.a[1], t.b[1]], text: t.loop ? ['Start/end', ''] : ['Start', 'End'], textposition: 'top right', marker: { size: 11, color: dark ? '#fff' : '#222' }, showlegend: false, hoverinfo: 'skip' });
+    try { Plotly.react(div, tr, { height: 320, margin: { l: 0, r: 0, t: 0, b: 0 }, paper_bgcolor: 'rgba(0,0,0,0)', legend: { orientation: 'h', y: 1.08 }, map: { style: dark ? 'carto-darkmatter' : 'carto-positron', center: { lat: (Math.max(...la) + Math.min(...la)) / 2, lon: (Math.max(...lo) + Math.min(...lo)) / 2 }, zoom } }, { displaylogo: false, responsive: true }); }
+    catch { div.innerHTML = '<p class="note">Map unavailable offline.</p>'; }
+  });
 }
 
 // ---------- Goals and weekly report ----------

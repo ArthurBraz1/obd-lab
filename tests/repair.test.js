@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { repairCsv } from '../src/core/repair.js';
+import { repairCsv, idleMap, scaleMapColumn } from '../src/core/repair.js';
 
 // a made-up drive in the app's CSV format: idle, then two gears; MAP logged in ×5.6 units, baro 0, no gears known
 const head = 'GPS Time,Device Time,Engine RPM(rpm),Speed (OBD)(km/h),Intake Manifold Pressure(kPa),Engine Coolant Temperature(°C),Gear,Coach prompt,Barometric pressure (from vehicle)(kPa)';
@@ -23,5 +23,13 @@ describe('repairing old logs', () => {
     expect(repairCsv('Time,Engine RPM(rpm)\n1,800', {}).changed).toBe(false);
     const ok = text.replace(/,5,88,/g, ',30,88,').replace(/0\.000/g, '101');
     expect(repairCsv(ok, {}).changed).toBe(false);
+  });
+
+  it("uses the ECU's factor, or this car's idle from a correct log, before the generic idle value", () => {
+    expect(+repairCsv(text, { mapScale: 10 }).text.split('\n')[1].split(',')[4]).toBeCloseTo(50, 0);
+    expect(+repairCsv(text, { idleRef: 45 }).text.split('\n')[1].split(',')[4]).toBeCloseTo(45, 0);
+    expect(idleMap(text)).toBe(5);
+    const undone = scaleMapColumn(repairCsv(text, {}).text, 1 / 5.6);
+    expect(idleMap(undone)).toBeCloseTo(5, 1);
   });
 });

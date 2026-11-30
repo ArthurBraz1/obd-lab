@@ -188,6 +188,9 @@ public class ObdService extends Service implements SensorEventListener, Location
         }
         link.close();
         finishTrip();
+        // tell the app right away: the summary must not wait for the upload (weak signal after parking can take a minute)
+        for (Listener l : LISTENERS) l.onEvent("{\"type\":\"finished\"}");
+        try { getSystemService(NotificationManager.class).notify(NID, notification("Saving the drive to Google Drive…")); } catch (Exception ignored) { }
         // upload finished drives to Google Drive now (if there's signal); otherwise the app does it on its next sync
         try { int n = new DriveUploader(this).uploadPending(); if (n > 0) for (Listener l : LISTENERS) l.onEvent("{\"type\":\"uploaded\",\"n\":" + n + "}"); } catch (Exception ignored) { }
         stopSelf();

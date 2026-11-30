@@ -250,7 +250,7 @@ function handleEvent(e) {
   if (e.type === 'status') status(e.text, e.level === 'bad' ? 'bad' : e.level === 'warn' ? 'warn' : 'ok');
   else if (e.type === 'askVehicle') { if (e.open) openAsk(e); else closeAsk(); }
   else if (e.type === 'vehicle') { if (e.confirmed) closeAsk(); CURVID = e.vid; LS.set('vid', e.vid); PROF = profileOf(e.vid); toast(`${e.name} (${e.why})`); renderCarSel(); }
-  else if (e.type === 'stopped' && DRIVING && !REPLAY) finishNativeDrive();
+  else if ((e.type === 'stopped' || e.type === 'finished') && DRIVING && !REPLAY) finishNativeDrive();
   if (['identity', 'learnIdentity', 'learnGears', 'codes', 'cleared', 'freeze', 'listenCal'].includes(e.type) && !WEB?.demo) storeEvent(e);
 }
 // events the drive produced → per-car store (synced with the computer)
@@ -269,7 +269,7 @@ async function storeEvent(e) {
 async function startDrive(kind) {
   if (DRIVING) return;
   if (!CARS.length && kind !== 'demo') { toast('First add your cars: connect Google Drive (cars set up on the computer come from there).'); return; }
-  show('drive'); status('connecting…', 'warn'); DRIVING = true; keepAwake();
+  show('drive'); status('connecting…', 'warn'); DRIVING = true; keepAwake(); resetStopBtn();
   if (NATIVE && kind !== 'demo') {
     const s = await Obd.status();
     if (!s.adapter) { DRIVING = false; show('home'); toast('Choose your adapter first.'); return; }
@@ -300,7 +300,14 @@ const localKv = { get: (k, d) => LS.get('kv.' + k, d), set: (k, v) => LS.set('kv
 
 async function endDrive() {
   if (REPLAY) { REPLAY.stop = true; return; }
-  if (NATIVE && !WEB) { await Obd.stop(); return; }    // the service reports 'stopped', then finishNativeDrive
+  if (NATIVE && !WEB) {
+    // show it was pressed right away; the service saves the drive and reports 'finished' (the upload comes after)
+    const b = $('#btnStop'); if (b.disabled) return; b.disabled = true; b.textContent = 'Saving…'; status('saving the drive…', 'warn');
+    try { await Obd.stop(); } catch {}
+    // if the service doesn't answer (stuck adapter), don't leave the screen hanging
+    setTimeout(() => { if (DRIVING && $('#btnStop').disabled) finishNativeDrive(); }, 10000);
+    return;
+  }
   if (!WEB) { DRIVING = false; show('home'); return; }
   const W = WEB; WEB = null; DRIVING = false; await W.stop(); try { await wake?.release(); } catch {} wake = null;
   const info = W.sess.endTrip(); W.csv.push(W.sess.drainCsv()); for (const e of W.sess.drainEvents()) handleEvent(e);
@@ -308,7 +315,9 @@ async function endDrive() {
   if (!W.demo && info.rows >= 25 && info.vid) await saveTrip(info.vid, info.file, text, info);
   openSummary(info.summary, (Date.now() - (info.start || Date.now())) / 60000, { vid: info.vid, file: info.file, text, demo: W.demo, sum: info.sum });
 }
+function resetStopBtn() { const b = $('#btnStop'); b.disabled = false; b.textContent = 'End drive'; }
 async function finishNativeDrive() {
+  resetStopBtn();
   DRIVING = false; try { await wake?.release(); } catch {} wake = null;
   const imported = await importNativeTrips();
   const last = imported[0];

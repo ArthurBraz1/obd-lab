@@ -3,7 +3,8 @@
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const EXTRA={'0902':'014\r0: 49 02 01 39 58 59\r1: 5A 44 45 4D 30 31 32\r2: 33 34 35 36 37 38 39','0904':'NO DATA','090A':'NO DATA','ATDPN':'A6','03':'43 00','07':'47 00','0A':'4A 00','0101':'41 01 00 07 65 00','04':'44'};
 // mapMax: emulate an ECU that sends manifold pressure in scaled units and publishes max MAP (kPa) in PID 4F
-export function createSimLink({kmh1000:K0=[7,12.8,20.3,27.6,33.2],onMotion=()=>{},onGps=()=>{},mapMax=0}={}){
+// noMaf: a speed-density car (no PID 10; air mass only through absolute load, PID 43) · fuelRate: the ECU also reports PID 5E
+export function createSimLink({kmh1000:K0=[7,12.8,20.3,27.6,33.2],onMotion=()=>{},onGps=()=>{},mapMax=0,noMaf=false,fuelRate=false}={}){
  const kmh1000=()=>typeof K0==='function'?K0():K0;
  // scripted loop: [duration s, speed from, speed to, gear (0 = neutral/clutch), pedal 0..1, road grade %]
  const PLAN=[[4,0,0,0,0,0],[6,0,22,1,.45,0],[1,22,22,0,0,0],[9,22,45,2,.35,0],[1,45,45,0,0,0],[14,45,55,3,.2,0],[1,55,55,0,0,0],[14,55,55,5,.15,0],[1,55,55,0,0,0],[9,55,55,6,.15,0],
@@ -26,6 +27,10 @@ export function createSimLink({kmh1000:K0=[7,12.8,20.3,27.6,33.2],onMotion=()=>{
   onGps({latitude:-5.07,longitude:-42.757+st.dist/(111320*Math.cos(5.07*Math.PI/180)),altitude:st.alt+(Math.random()-.5)*2,altitudeAccuracy:6,heading:st.v>3?90:NaN,speed:st.v/3.6})};
  const h=n=>Math.round(n).toString(16).toUpperCase().padStart(2,'0');
  const enc={'04':()=>h(st.load*2.55),'05':()=>h(st.ect+40),'0B':()=>h(mapMax?st.map*255/mapMax:st.map),'0C':()=>{const r=Math.round(st.rpm*4);return h(r>>8)+h(r&255)},'0D':()=>h(st.v),'0F':()=>h(32+40),'10':()=>{const m=Math.round(st.maf*100);return h(m>>8)+h(m&255)},'11':()=>h(12+st.thr*80*2.55/2.55),'42':()=>{const m=13900+Math.round(Math.random()*200);return h(m>>8)+h(m&255)},'45':()=>h(st.thr*100*2.55)};if(mapMax)enc['4F']=()=>'000000'+h(mapMax/10);
+ const u16=v=>{v=Math.max(0,Math.min(65535,Math.round(v)));return h(v>>8)+h(v&255)};
+ enc['43']=()=>u16(st.maf/(1.184*st.rpm/120)*255);          // absolute load of a 1.0 L engine (scaling: % × 255/100)
+ if(fuelRate)enc['5E']=()=>u16(st.maf/12.9*3600/755*20);      // L/h × 20
+ if(noMaf)delete enc['10'];
  const L={kind:'demo',onText:null,onClose:null,close:async()=>{},write:async s=>{const c=s.trim().toUpperCase().replace(/\s/g,'');
   if(st.mon){clearInterval(st.mon);st.mon=null;await new Promise(r=>setTimeout(r,10));L.onText?.('\r>');if(c==='')return}
   if(c==='ATH1'||c==='ATH0')st.hdr=c==='ATH1';if(c.startsWith('ATCRA'))st.cra=c.slice(5);if(c==='ATAR')st.cra=null;
@@ -34,7 +39,7 @@ export function createSimLink({kmh1000:K0=[7,12.8,20.3,27.6,33.2],onMotion=()=>{
     const hx=n=>n.toString(16).toUpperCase().padStart(2,'0');L.onText?.(fr.filter(f=>!st.cra||f[0]===st.cra).map(([id,b])=>(st.hdr||!st.cra?id+' ':'')+b.map(hx).join(' ')).join('\r')+'\r')},20);return}
   await new Promise(r=>setTimeout(r,35));step();
   let resp;if(c.startsWith('AT'))resp=c==='ATI'?'ELM327 v1.5':c==='ATDPN'?'A6':c==='ATRV'?'14.1V':'OK';
-  else if(EXTRA[c])resp=EXTRA[c];else if(c==='0100')resp='41 00 BE 3F B8 13';else if(c==='0120')resp='41 20 80 05 A0 11';else if(c==='0140')resp='41 40 FE D0 00 00';
+  else if(EXTRA[c])resp=EXTRA[c];else if(c==='0100')resp=noMaf?'41 00 BE 3E B8 13':'41 00 BE 3F B8 13';else if(c==='0120')resp='41 20 80 05 A0 11';else if(c==='0140')resp=fuelRate?'41 40 FE D0 00 04':'41 40 FE D0 00 00';
   else if(/^01[0-9A-F]+$/.test(c)){let p=c.slice(2);if(p.length%2)p=p.slice(0,-1);const pids=p.match(/../g).filter(x=>enc[x]);if(!pids.length)resp='NO DATA';else{const body='41'+pids.map(x=>x+enc[x]()).join('');
     if(body.length<=14)resp=body.match(/../g).join(' ');else{const bytes=body.match(/../g),len=bytes.length;const fr=[];fr.push('0: '+bytes.slice(0,6).join(' '));for(let i=6,n=1;i<len;i+=7,n++)fr.push((n%16).toString(16).toUpperCase()+': '+bytes.slice(i,i+7).join(' '));resp=len.toString(16).toUpperCase().padStart(3,'0')+'\r'+fr.join('\r')}}}
   else resp='?';L.onText?.(resp+'\r\r>')}};return L}

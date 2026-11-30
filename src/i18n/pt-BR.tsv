@@ -703,3 +703,15 @@ Repeat one of these (by the same or another way) and it gets its own comparison 
 No trip repeated yet.	Nenhum trajeto repetido ainda.
 Once you drive the same trip twice (say home → university), its routes are compared here.	Quando você fizer o mesmo trajeto duas vezes (por exemplo casa → universidade), os caminhos são comparados aqui.
 (round trip)	(ida e volta)
+Fuel prices	Preços dos combustíveis
+Save prices	Salvar preços
+Fuel cost: add your prices above	Custo do combustível: informe seus preços acima
+Fuel prices saved. They reach the phone at the next sync.	Preços salvos. Chegam ao celular na próxima sincronização.
+Fuel prices saved.	Preços salvos.
+Prices unchanged.	Preços sem alteração.
+Type the prices in R$ per litre, e.g. {n}	Digite os preços em R$ por litro, ex.: {n}
+For the cost of each drive, on both cars. A fill-up logged later with its price replaces these.	Para o custo de cada viagem, nos dois carros. Um abastecimento registrado depois, com o preço, substitui estes.
+cost (add fuel prices in Settings)	custo (informe os preços em Ajustes)
+Air mass (ECU, from absolute load)	Massa de ar (ECU, pela carga absoluta)
+This log is a mix, so it needs both prices.	Este registro é uma mistura, então precisa dos dois preços.
+Gasolina: {*} · Etanol: {*}	Gasolina: {*} · Etanol: {*}

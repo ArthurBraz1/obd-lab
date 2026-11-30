@@ -175,6 +175,12 @@ body.night #flood.up{background:#1d6b3a;color:#d9f5e3}body.night #flood.down{bac
  <div class="sect" id="s-set">
   <h1>Settings</h1>
   <div class="card stack">
+   <h2>Fuel prices</h2>
+   <p class="small muted" style="margin:0">For the cost of each drive, on both cars. A fill-up logged later with its price replaces these.</p>
+   <div class="row"><label class="grow small">Gasolina R$/L<input id="prG" inputmode="decimal" placeholder="6.29"></label><label class="grow small">Etanol R$/L<input id="prE" inputmode="decimal" placeholder="4.39"></label></div>
+   <div class="row"><span class="small muted grow" id="prInfo"></span><button class="small" id="btnPrices">Save prices</button></div>
+  </div>
+  <div class="card stack">
    <h2>While driving</h2>
    <label class="row"><span class="grow">Sound with each shift prompt<br><span class="small muted">Through the car, like Waze's voice</span></span><select id="setSound" style="width:auto"><option value="tone">Tone</option><option value="voice">Voice</option><option value="off">Off</option></select><button class="ghost small" id="btnTestSound" type="button">Test</button></label>
    <label class="row" id="rowBubble"><span class="grow">Over Waze and Google Maps<br><span class="small muted">Floating coach, plus a colour flash that turns into an edge light</span></span><input type="checkbox" id="setBubble"></label>

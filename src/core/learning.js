@@ -140,11 +140,12 @@ export function fillupStats(fillups, sessions = []) {
     if (!f[i].full || !f[i - 1].full || !(f[i].odometer > f[i - 1].odometer)) continue;
     const km = f[i].odometer - f[i - 1].odometer, L = f[i].litres;
     const logs = sessions.filter(S => startOf(S) >= f[i - 1].at && startOf(S) < f[i].at && S.fuel?.ok);
-    const logKm = sum(logs.map(S => S.fuel.km)), logL = sum(logs.map(S => S.fuel.L));
+    // uncalibrated litres: the factor is always relative to the raw estimate, so applying it again never compounds
+    const logKm = sum(logs.map(S => S.fuel.km)), logL = sum(logs.map(S => S.fuel.Lraw ?? S.fuel.L / (S.fuel.cal || 1)));
     legs.push({ from: f[i - 1].at, to: f[i].at, km, L, kml: km / L, fuel: f[i].fuel, cost: L * (f[i].price || 0), rsPerKm: (f[i].price || 0) * L / km,
       logKml: logL > 0 ? logKm / logL : NaN, coverage: km > 0 ? logKm / km : 0 });
   }
-  // calibration factor for the fuel estimate: real litres / estimated litres, only where logs cover ≥ 60 % of the distance
+  // calibration factor for the fuel estimate: real litres / raw estimated litres, only where logs cover ≥ 60 % of the distance
   const good = legs.filter(l => l.coverage >= 0.6 && isFinite(l.logKml));
   const cal = good.length ? median(good.map(l => l.logKml / l.kml)) : null;
   const byFuel = k => { const L = legs.filter(l => l.fuel === k); return L.length ? sum(L.map(l => l.km)) / sum(L.map(l => l.L)) : NaN; };

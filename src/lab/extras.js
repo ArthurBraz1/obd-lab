@@ -4,6 +4,7 @@ import * as Lr from '../core/learning.js';
 import * as F from '../core/features.js';
 import { describeDtc } from '../core/dtc.js';
 import { driveRoute, compareRoutes, startFromName } from '../core/routes.js';
+import { blendPrice } from '../core/fuelcalc.js';
 
 export const EXTRA_TABS = ['health', 'fillups', 'learn', 'routes', 'compare', 'goals', 'diag', 'report'];
 const TITLES = { health: 'Health', fillups: 'Fill-ups', learn: 'Learning', routes: 'Routes', compare: 'Compare cars', goals: 'Goals', diag: 'Diagnostics', report: 'Report' };
@@ -97,11 +98,11 @@ async function fillups(vid, el) {
      <div class="kpi"><div class="v">${st.cal ? f(st.cal, 2) : '—'}</div><div class="l">fuel-estimate calibration (now ${f(car.cal || 1, 2)})</div></div>
    </div>
    ${st.cal && Math.abs(st.cal - (car.cal || 1)) > 0.03 ? `<button class="btn pri" data-cal>Apply calibration ${f(st.cal, 2)} to this car</button>` : ''}
-   <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Leg</th><th>Fuel</th><th class="n">km</th><th class="n">L</th><th class="n">real km/L</th><th class="n">logs said</th><th class="n">logs cover</th><th class="n">R$/km</th></tr></thead><tbody>${st.legs.map(l => `<tr><td>${day(l.from)} → ${day(l.to)}</td><td>${l.fuel}</td><td class="n">${f(l.km, 0)}</td><td class="n">${f(l.L)}</td><td class="n"><b>${f(l.kml)}</b></td><td class="n">${f(l.logKml)}</td><td class="n">${f(l.coverage * 100, 0)} %</td><td class="n">${f(l.rsPerKm, 2)}</td></tr>`).join('') || '<tr><td colspan="8" class="note">Two full-tank fill-ups make the first leg.</td></tr>'}</tbody></table></div>
+   <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Leg</th><th>Fuel</th><th class="n">km</th><th class="n">L</th><th class="n">real km/L</th><th class="n">logs said</th><th class="n">logs cover</th><th class="n">R$/km</th></tr></thead><tbody>${st.legs.map(l => `<tr><td>${day(l.from)} → ${day(l.to)}</td><td>${l.fuel}</td><td class="n">${f(l.km, 0)}</td><td class="n">${f(l.L)}</td><td class="n"><b>${f(l.kml)}</b></td><td class="n">${f(l.logKml / (car.cal || 1))}</td><td class="n">${f(l.coverage * 100, 0)} %</td><td class="n">${f(l.rsPerKm, 2)}</td></tr>`).join('') || '<tr><td colspan="8" class="note">Two full-tank fill-ups make the first leg.</td></tr>'}</tbody></table></div>
    <h3 style="margin-top:18px">All fill-ups</h3><div data-list></div>`;
   el.querySelector('[data-list]').innerHTML = items.slice().sort((a, b) => b.at - a.at).map(x => `<div class="chk" style="display:flex;justify-content:space-between"><span>${day(x.at)} · ${f(x.odometer, 0)} km · ${f(x.litres)} L ${x.fuel} ${x.price ? '· R$ ' + f(x.price, 2) + '/L' : ''}${x.full ? '' : ' · partial'}</span><button class="btn" data-del="${x.id}">Remove</button></div>`).join('') || '<p class="note">None yet.</p>';
-  el.querySelector('[data-list]').onclick = async e => { const b = e.target.closest('[data-del]'); if (b) { await X.store.removeItem(vid, 'fillups', b.dataset.del); renderExtras('fillups'); } };
-  el.querySelector('[data-form]').onsubmit = async e => { e.preventDefault(); const d = new FormData(e.target); await X.store.addItem(vid, 'fillups', { at: new Date(d.get('d') + 'T12:00').getTime(), odometer: num(d.get('o')), litres: num(d.get('l')), price: num(d.get('p')) || 0, fuel: d.get('fu'), full: !!d.get('full') }); renderExtras('fillups'); };
+  el.querySelector('[data-list]').onclick = async e => { const b = e.target.closest('[data-del]'); if (b) { await X.store.removeItem(vid, 'fillups', b.dataset.del); await X.refreshPrices?.(); renderExtras('fillups'); } };
+  el.querySelector('[data-form]').onsubmit = async e => { e.preventDefault(); const d = new FormData(e.target); await X.store.addItem(vid, 'fillups', { at: new Date(d.get('d') + 'T12:00').getTime(), odometer: num(d.get('o')), litres: num(d.get('l')), price: num(d.get('p')) || 0, fuel: d.get('fu'), full: !!d.get('full') }); await X.refreshPrices?.(); renderExtras('fillups'); };
   const cb = el.querySelector('[data-cal]'); if (cb) cb.onclick = async () => { car.cal = +st.cal.toFixed(3); await X.store.saveVehicle(JSON.parse(JSON.stringify(car))); X.getSESS().forEach(s => { if (s.vid === vid) X.A.rebuild(s); }); X.toast('Calibration applied: fuel estimates for this car now match your fill-ups.'); renderExtras('fillups'); };
 }
 
@@ -174,14 +175,15 @@ async function compare(vid, el) {
 const RCOL = ['#2a9d8f', '#e76f51', '#3d7bd9', '#d4a017', '#8d5fd3', '#6b8e23'];
 async function routes(vid, el) {
   const S = sessionsOf(vid), f = (v, d = 1) => X.fmt(v, d);
-  const fills = (await X.store.items(vid, 'fillups')).slice().sort((a, b) => b.at - a.at), price = +fills.find(x => x.price > 0)?.price || 0;
+  const fills = (await X.store.items(vid, 'fillups')).slice().sort((a, b) => b.at - a.at), lastS = S.slice().sort((a, b) => (b.created || 0) - (a.created || 0))[0];
+  const bp = blendPrice(X.A.getPrices(), lastS?.profile?.eth ?? X.getGAR()[vid]?.eth ?? 0), price = isFinite(bp) ? bp : 0;
   const meta = Object.fromEntries((await X.store.logs(vid)).map(m => [m.name.replace(/\.csv$/i, ''), m]));
   const drives = S.map(s => { const G = s.grid; if (!G?.lat || !G?.lon) return null;
     return driveRoute({ name: s.name, start: startFromName(s.name) || meta[s.name]?.start || null, lat: G.lat, lon: G.lon, t: G.t, speed: G.speed, L: s.fuel?.L, km: s.fuel?.km, idleT: s.fuel?.idleT }); }).filter(Boolean);
   const T = compareRoutes(drives, { price });
   const calibrated = fills.length >= 2;
   const money = L => price ? 'R$ ' + f(L * price, 2) : f(L * 1000, 0) + ' mL';
-  const head = `<p class="note">Drives are grouped by where they start and end, then by the path taken. For each regular trip you see what each way you've driven costs, so you can pick the cheapest one. ${calibrated ? '' : '<b>Fuel figures are estimates until you log two fill-ups</b> (Fill-ups tab); the comparison between routes is still fair, since every route uses the same estimate. '}${price ? `Cost uses your last fuel price, R$ ${f(price, 2)}/L.` : 'Add a fill-up with its price to see costs in R$.'} ${allBtn('routes', vid)}</p>`;
+  const head = `<p class="note">Drives are grouped by where they start and end, then by the path taken. For each regular trip you see what each way you've driven costs, so you can pick the cheapest one. ${calibrated ? '' : '<b>Fuel figures are estimates until you log two fill-ups</b> (Fill-ups tab); the comparison between routes is still fair, since every route uses the same estimate. '}${price ? `Cost uses your fuel price, R$ ${f(price, 2)}/L.` : 'Add your fuel prices (Fuel tab) or a fill-up with its price to see costs in R$.'} ${allBtn('routes', vid)}</p>`;
   if (!T.length) { el.innerHTML = head + `<p class="note">${drives.length ? 'No drives with enough fuel data yet.' : 'No open drives of this car have GPS. Open (or analyse) its logs first.'}</p>`; wireAll('routes', vid); return; }
   const one = T.filter(t => t.n < 2), Tm = T.filter(t => t.n >= 2);
   const cards = Tm.map((t, i) => {

@@ -6,7 +6,8 @@ import '@fontsource/barlow/600.css';
 import '@fontsource/barlow/700.css';
 import '@fontsource/barlow-condensed/700.css';
 import * as A from '../core/analysis.js';
-import { store, loadGarage, saveVehicleSoon, importVehicleFile, repairOldLogs, saveLog, saveLogSettings, logSettings, guessCar, logStart, connectDrive, syncNow, isConnected, isSyncing } from './store-glue.js';
+import { store, loadGarage, saveVehicleSoon, importVehicleFile, repairOldLogs, saveLog, saveLogSettings, logSettings, guessCar, logStart, connectDrive, syncNow, isConnected, isSyncing, loadPrices, savePrices } from './store-glue.js';
+import { blendPrice } from '../core/fuelcalc.js';
 import { mountExtras, renderExtras, EXTRA_TABS } from './extras.js';
 import { captureGraphs, buildPdf } from './graphpack.js';
 import { initI18n, LANG } from '../i18n/i18n.js';
@@ -87,7 +88,7 @@ const CHP=[
  {id:"idle",name:"Idle quality",keys:[["rpm"],["map"],["load"],["stft1","trim_total"],["vbat"]],shade:"idle",what:"Idle stability and what loads the engine while stopped. Zoom into a grey zone.",expect:"In grey zones: rpm steady within about ±40, MAP 25–40 kPa, load 15–35 %.",look:["RPM hunting or dipping: dirty throttle body, vacuum leak or misfire.","MAP and load stepping up during a stop: A/C compressor or radiator fan switching on.","Trim jumping positive at idle only: unmetered air (vacuum leak)."]},
  {id:"decel",name:"Deceleration fuel cut",keys:[["speed"],["rpm"],["tps","tps_rel","pedal"],["o2s1"],["fuel_rate","fuel_rate_est"]],shade:"decel",what:"Whether the ECU stops injecting fuel when you lift off in gear (free engine braking).",expect:"In the shaded decel zones: throttle closed and the O2 sensor dropping near 0 V (no fuel being burned).",look:["O2 staying high (0.6–0.9 V) while coasting in gear: fuel is still being injected.","Throttle not returning to its closed value: dirty throttle body or position not learned."]},
  {id:"accel",name:"Acceleration & enrichment",keys:[["pedal","tps"],["map"],["o2s1"],["stft1","trim_total"],["timing"]],shade:"none",what:"How the engine responds when you accelerate.",expect:"MAP rises with throttle, the O2 sensor goes briefly rich (extra fuel for power), timing dips a little under load and recovers.",look:["O2 dipping lean on a tip-in: hesitation, weak fuel delivery.","Timing collapsing while accelerating: knock retard (fuel quality, carbon)."]},
- {id:"air",name:"Air & load",keys:[["rpm"],["map"],["maf","maf_est"],["tps"],["load"],["timing"]],shade:"idle",what:"How much air the engine is moving and how hard it works.",expect:"MAP, airflow and load moving together with throttle and rpm.",look:["Airflow or MAP changing while throttle and rpm are steady: sensor noise or an air leak.","Load high at idle: something is loading the engine."]},
+ {id:"air",name:"Air & load",keys:[["rpm"],["map"],["maf","maf_ecu","maf_est"],["tps"],["load"],["timing"]],shade:"idle",what:"How much air the engine is moving and how hard it works.",expect:"MAP, airflow and load moving together with throttle and rpm.",look:["Airflow or MAP changing while throttle and rpm are steady: sensor noise or an air leak.","Load high at idle: something is loading the engine."]},
  {id:"fuel",name:"Fuel use",keys:[["speed"],["fuel_rate","fuel_rate_est"],["kml_inst"],["fuel_cum"],["gear"]],shade:"idle",smooth:5,what:"Where the fuel goes over time.",expect:"Fuel rate highest when accelerating, low while cruising, near zero on deceleration.",look:["Steep steps in cumulative fuel: the moments that cost the most.","Fuel rate high while idling (grey zones): cold engine, A/C load or a leak."]},
  {id:"charge",name:"Smart charging",keys:[["vbat"],["speed"],["rpm"]],shade:"decel",what:"Alternator behaviour. Many newer cars lower the charging voltage while cruising and raise it when slowing down.",expect:"Voltage between about 12.4 and 14.8 V, higher in the shaded deceleration zones.",look:["Staying under ~12.4 V for long: alternator or belt not charging.","Above ~15 V: regulator fault."]},
  {id:"knock",name:"Knock check",keys:[["timing"],["load"],["rpm"],["iat"]],shade:"none",what:"Whether the ECU is pulling spark timing to stop knock, which wastes fuel.",expect:"Timing changing smoothly with load and rpm.",look:["Sudden dips in timing at steady load and rpm: knock retard.","Dips mostly when intake air is hot: heat soak (see XY “Intake heat soak”)."]}];
@@ -131,7 +132,7 @@ const XYP=[
  {id:"gears",name:"Gears and lugging",x:["speed"],y:["rpm"],c:["load","map"],f:["running"],v:"pts",what:"Which gear you drive in and how hard the engine works in it.",expect:"One clean straight line from the origin per gear.",look:["A smeared, fat line in one gear: clutch slip.","Hot colours low on a line (high load below ~1,300 rpm): lugging the engine.","Lots of points high on the 1st–3rd lines: late shifting, which costs fuel in the city."]},
  {id:"sweet",name:"Economy sweet spot",x:["speed"],y:["kml_inst"],c:["gear"],f:["running"],v:"pts",what:"Which speed and gear give the best km/L.",expect:"A peak around 50–70 km/h in the top gears, falling at low and high speed.",look:["Where the peak is: the car’s most economical cruise.","Low-gear points at speeds where a higher gear would also work: what shifting earlier would save."]},
  {id:"decel",name:"Fuel cut on deceleration",x:["rpm"],y:["o2s1","fuel_rate","fuel_rate_est"],c:["speed"],f:["decel"],minSec:8,v:"pts",what:"Whether the ECU stops injecting fuel when you lift off in gear.",expect:"O2 near 0–0.2 V (or fuel rate near zero) during decelerations above ~1,300 rpm.",look:["Points at 0.6–0.9 V: fuel still injected while coasting. Check the throttle closes fully, and that you weren’t touching the pedal or clutch."]},
- {id:"maf",name:"Airflow consistency",x:["rpm"],y:["maf","maf_est"],c:["map","load"],f:["running"],v:"pts",what:"Whether air mass, rpm and manifold pressure agree with each other.",expect:"Tight bands: at a fixed MAP colour, airflow grows in a straight line with rpm. Idle around 2–3.5 g/s for a 1.0 L engine.",look:["Wide scatter at the same rpm and colour: a dirty or failing MAF/MAP sensor.","High idle airflow: extra air getting in, or something loading the engine."]},
+ {id:"maf",name:"Airflow consistency",x:["rpm"],y:["maf","maf_ecu","maf_est"],c:["map","load"],f:["running"],v:"pts",what:"Whether air mass, rpm and manifold pressure agree with each other.",expect:"Tight bands: at a fixed MAP colour, airflow grows in a straight line with rpm. Idle around 2–3.5 g/s for a 1.0 L engine.",look:["Wide scatter at the same rpm and colour: a dirty or failing MAF/MAP sensor.","High idle airflow: extra air getting in, or something loading the engine."]},
  {id:"iat",name:"Intake heat soak",x:["speed"],y:["iat"],c:["ect"],f:["running"],v:"pts",what:"Whether the engine is breathing hot air from the engine bay.",expect:"Intake air falls towards ambient (+5–15 °C) as speed rises, and climbs when stopped.",look:["Intake air staying hot at speed: the intake may be drawing from the engine bay (missing duct or seal).","Hot intake air together with timing retard (see “Ignition timing vs load”)."]},
  {id:"charge",name:"Smart charging",x:["__t"],y:["vbat"],c:["accel","speed"],f:["running"],v:"pts",what:"Whether the alternator charges normally. Many newer cars lower charging voltage while cruising and raise it when slowing down.",expect:"About 12.4–14.8 V: higher during deceleration (negative acceleration colours), lower while cruising.",look:["Staying below ~12.4 V: alternator or belt not charging, battery draining.","Above ~15 V: regulator fault, a risk for the battery."]},
  {id:"opmap",name:"Where the engine works",x:["rpm"],y:["load","map"],c:[""],f:["running"],v:"map",what:"How much time the engine spends at each rpm and load: your driving profile.",expect:"Most of the time between ~1,500 and 2,500 rpm at light to medium load.",look:["Lots of time at high rpm: late shifting.","A big hot spot at idle: much stopped time, which lowers km/L whatever the engine’s health."]},
@@ -174,11 +175,11 @@ function drawHist(){const el=$('#hist');if(!stSel||!cur.grid[stSel]){window.Plot
  const m=filterMask(cur,$('#stF').value),v=[];cur.grid[stSel].forEach((x,i)=>{if(m[i]&&isFinite(x))v.push(x)});const r=refFor(stSel,cur);
  const L={...base(),height:300,bargap:0.05,xaxis:{...ax(),title:{text:esc(lab(stSel)+' ('+unitOf(stSel)+')')}},yaxis:{...ax(),title:{text:'Share of time (%)'}},shapes:r?[{type:'rect',xref:'x',yref:'paper',x0:r.ok[0],x1:r.ok[1],y0:0,y1:1,fillcolor:okFill(),line:{width:0},layer:'below'}]:[]};
  Plotly.react(el,[{type:'histogram',x:v,histnorm:'percent',nbinsx:50,marker:{color:PAL()[0]},hovertemplate:'%{x}: %{y:.1f} %<extra></extra>'}],L,CFG)}
-function renderFuel(){const F=cur.fuel||{};
+function renderFuel(){const F=cur.fuel||{};renderPriceCard();
  if(!F.ok){$('#fuelK').innerHTML='';$('#fuelSrc').textContent='Fuel analysis needs vehicle speed plus a fuel-rate PID, a MAF sensor, or MAP + RPM (+ intake temperature). Add those PIDs in your OBD app.';$('#bandT').innerHTML='';$('#gearT').innerHTML='';window.Plotly?.purge($('#fuelChart'));return}
- const k=[[fmt(F.L,2)+' L','Fuel used'],[fmt(F.km,1)+' km','Distance'],[fmt(F.kml,1)+' km/L','Economy'],[fmt(F.l100,1)+' L/100 km','Consumption'],[fmt(F.idleL,2)+' L','Burned while stopped'],['R$ '+fmt(F.cost,2),'Fuel cost (at your price)']];
+ const k=[[fmt(F.L,2)+' L','Fuel used'],[fmt(F.km,1)+' km','Distance'],[fmt(F.kml,1)+' km/L','Economy'],[fmt(F.l100,1)+' L/100 km','Consumption'],[fmt(F.idleL,2)+' L','Burned while stopped'],[isFinite(F.cost)?'R$ '+fmt(F.cost,2):'—',isFinite(F.cost)?'Fuel cost (at your price)':'Fuel cost: add your prices above']];
  $('#fuelK').innerHTML=k.map(([v,l])=>`<div class="kpi"><div class="v">${esc(v)}</div><div class="l">${esc(l)}</div></div>`).join('');
- $('#fuelSrc').textContent=`Method: ${F.src}. Confidence: ${F.conf}. Fuel: ${ethText(cur)} (stoichiometric AFR ${fmt(fuelProps(cur.profile).afr,1)}:1).${F.cutShare!=null?` Fuel assumed cut during ${fmt(F.cutShare*100,0)} % of deceleration time.`:''}${F.appL!=null?` Torque's own estimate for this log: ${fmt(F.appL,2)} L.`:''}`;
+ $('#fuelSrc').textContent=`Method: ${F.src}. Confidence: ${F.conf}. Fuel: ${ethText(cur)}${cur.ethSrc==='ecu'?' (set from the ECU reading)':''} (stoichiometric AFR ${fmt(fuelProps(cur.profile).afr,1)}:1).${F.trims?' Fuel trims are counted because the ECU injects them; if your fill-ups disagree, a weak pump or dirty injectors may be the cause, and the fill-up calibration corrects it.':''}${F.cutShare!=null?` Fuel assumed cut during ${fmt(F.cutShare*100,0)} % of deceleration time.`:''}${F.appL!=null?` Torque's own estimate for this log: ${fmt(F.appL,2)} L.`:''}`;
  $('#bandT').innerHTML='<thead><tr><th>Speed band</th><th class="n">Time</th><th class="n">Fuel</th><th class="n">km/L</th></tr></thead><tbody>'+F.bands.filter(b=>b.t>0).map(b=>`<tr><td>${b.l}</td><td class="n">${fmt(b.t/F.runT*100,0)} %</td><td class="n">${fmt(b.L/F.L*100,0)} %</td><td class="n">${b.km>0.05&&b.L>0.005?fmt(b.km/b.L,1):'0'}</td></tr>`).join('')+'</tbody>';
  const gi=cur.gearInfo,K=cur.gearKnown;
  $('#gearT').innerHTML=gi?`<thead><tr><th>${K?'Gear':'Ratio cluster'}</th>${K?'<th class="n">Expected km/h per 1000 rpm</th>':''}<th class="n">${K?'Measured':'km/h per 1000 rpm'}</th><th class="n">Time</th><th class="n">Avg rpm</th><th class="n">Avg load</th><th class="n">km/L</th></tr></thead><tbody>`+gi.map(g=>`<tr><td>${K?g.gear+'ª':g.gear===1?'1 (lowest)':g.gear}</td>${K?`<td class="n">${fmt(g.r,1)}</td>`:''}<td class="n">${fmt(K?g.meas:g.r,1)}</td><td class="n">${g.t?fmt(g.t/60,1)+' min':'—'}</td><td class="n">${fmt(g.rpm,0)}</td><td class="n">${isFinite(g.load)?fmt(g.load,0)+' %':'—'}</td><td class="n">${fmt(g.kml,1)}</td></tr>`).join('')+'</tbody>':'';
@@ -222,16 +223,16 @@ $('#picker').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const k=
 $('#xyPresets').onclick=e=>{const b=e.target.closest('[data-xy]');if(!b)return;if(b.dataset.na){toast(b.dataset.na);return}applyXY(b.dataset.xy)};
 $('#stF').onchange=renderStats;$('#stCmp').onchange=renderStats;$('#stTable').onclick=e=>{const r=e.target.closest('tr[data-k]');if(!r)return;stSel=r.dataset.k;$$('#stTable tr.sel').forEach(x=>x.classList.remove('sel'));r.classList.add('sel');drawHist()};
 const rebuildVeh=vid=>{SESS.forEach(s=>{if(s.vid===vid)rebuild(s)});renderHero();renderChecks()};
-const setVehForLog=vid=>{if(!GAR[vid])return;cur.vid=vid;cur.eth=GAR[vid].eth??cur.eth;ls.set('obdlab.lastVid',vid);rebuild(cur);markDirty(cur);SEL=[];renderAll()};
+const setVehForLog=vid=>{if(!GAR[vid])return;cur.vid=vid;if(cur.ethSrc!=='ecu'&&cur.ethSrc!=='user')cur.eth=GAR[vid].eth??cur.eth;ls.set('obdlab.lastVid',vid);rebuild(cur);markDirty(cur);SEL=[];renderAll()};
 $('#vehSel').onchange=e=>setVehForLog(e.target.value);$('#lVeh').onchange=e=>setVehForLog(e.target.value);
-$('#pEth').oninput=e=>$('#pEthL').textContent=ethLabel(+e.target.value);$('#useEcuEth').onclick=()=>{if(cur.ethEcu==null)return;cur.eth=ecuEthSlider(cur.ethEcu);rebuild(cur);markDirty(cur);renderAll()};
-$('#pEth').onchange=e=>{cur.eth=+e.target.value;rebuild(cur);markDirty(cur);renderAll()};
+$('#pEth').oninput=e=>$('#pEthL').textContent=ethLabel(+e.target.value);$('#useEcuEth').onclick=()=>{if(cur.ethEcu==null)return;cur.eth=ecuEthSlider(cur.ethEcu);cur.ethSrc='ecu';rebuild(cur);markDirty(cur);renderAll()};
+$('#pEth').onchange=e=>{cur.eth=+e.target.value;cur.ethSrc='user';rebuild(cur);markDirty(cur);renderAll()};
 /* garage editor */
 let EDV=null;
 const FIELDS=[['Identity',[['name','Name','text',1],['make','Make','text'],['model','Model / version','text'],['year','Year','text'],['match','Auto-select when the file name contains (comma-separated words)','text',1]]],
  ['Engine',[['engine','Engine','text',1],['cc','Displacement (cm³)','num'],['cyl','Cylinders','num'],['ve','Volumetric efficiency (MAP-based fuel estimate)','num'],['specs','Power, torque and other specs','area',1]]],
  ['Transmission & tyres',[['gears','Gear ratios, 1st → top (comma-separated)','list',1],['final','Final drive ratio','num'],['tyre','Tyre size, e.g. 185/70 R14','text']]],
- ['Fuel & economy',[['ref.cg','Inmetro city, gasoline (km/L)','num'],['ref.hg','Inmetro highway, gasoline','num'],['ref.ce','Inmetro city, ethanol','num'],['ref.he','Inmetro highway, ethanol','num'],['tank','Tank (L)','num'],['price','Fuel price (R$/L)','num'],['realKml','Real km/L at last fill-up','num'],['odo','Odometer (km)','num'],['eth','Usual fuel','eth',1]]],
+ ['Fuel & economy',[['ref.cg','Inmetro city, gasoline (km/L)','num'],['ref.hg','Inmetro highway, gasoline','num'],['ref.ce','Inmetro city, ethanol','num'],['ref.he','Inmetro highway, ethanol','num'],['tank','Tank (L)','num'],['realKml','Real km/L at last fill-up','num'],['odo','Odometer (km)','num'],['eth','Usual fuel','eth',1]]],
  ['Notes & symptoms (sent to Claude)',[['notes','','area',1]]]];
 const getF=(v,f)=>f.includes('.')?(v[f.split('.')[0]]||{})[f.split('.')[1]]:v[f];
 const setF=(v,f,x)=>{if(f.includes('.')){const[a,b]=f.split('.');v[a]=v[a]||{};v[a][b]=x}else v[f]=x};
@@ -281,7 +282,7 @@ $('#expCsv').onclick=()=>save(safeKey(cur.name)+'_resampled.csv',gridCsv(cur));$
 $('#copyRep').onclick=async()=>{try{await navigator.clipboard.writeText(report(cur));toast('Report copied.')}catch{toast('Copy was blocked by the browser.')}};
 
 /* ---------- Ask Claude ---------- */
-function timeline(S,maxRows=150){const G=S.grid,ks=['speed','rpm','ect','iat','map','maf','tps','load','stft1','ltft1','o2s1','o2s2','timing','vbat','fuel_status','fuel_rate','fuel_rate_est'].filter(k=>G[k]),n=G.t.length,w=Math.max(1,Math.ceil(n/maxRows));
+function timeline(S,maxRows=150){const G=S.grid,ks=['speed','rpm','ect','iat','map','maf','tps','load','load_abs','lambda_cmd','stft1','ltft1','o2s1','o2s2','timing','vbat','fuel_status','fuel_rate','fuel_rate_est'].filter(k=>G[k]),n=G.t.length,w=Math.max(1,Math.ceil(n/maxRows));
  const out=['t_min,'+ks.join(',')];for(let i=0;i<n;i+=w){const row=[fmt(G.t[i]/60,2)];ks.forEach(k=>{let s=0,c=0;for(let j=i;j<Math.min(n,i+w);j++)if(isFinite(G[k][j])){s+=G[k][j];c++}row.push(c?+(s/c).toFixed(k.startsWith('o2')?3:1):'')});out.push(row.join(','))}return out.join('\n')}
 function pack(S){const F=S.fuel||{},P=S.profile,st={};keysOf(S).forEach(k=>{if(!S.grid[k])return;const r=refFor(k,S),a=stat(S.grid[k],S.masks.running),wi=stat(S.grid[k],S.masks.warmidle),cr=stat(S.grid[k],S.masks.cruise);if(!a?.n)return;
   st[k]={label:lab(k),unit:unitOf(k,S),running:{mean:+fmt(a.mean,3),min:+fmt(a.min,3),max:+fmt(a.max,3),p5:+fmt(a.p5,3),p95:+fmt(a.p95,3)},warm_idle:wi?.n?{mean:+fmt(wi.mean,3),std:+fmt(wi.std,3)}:null,warm_cruise:cr?.n?{mean:+fmt(cr.mean,3)}:null,healthy:r?`${r.ok[0]}..${r.ok[1]} (${CTX[r.ctx]})`:null,derived:!!S.signals[k].derived}});
@@ -374,7 +375,7 @@ async function listCloud(){const el=$('#cloudList');const vids=Object.keys(GAR).
    return`<div class="chk" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between"><div><b>${esc(m.name)}</b><div class="note">${isNaN(d)?'':d.toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}${m.km?' · '+fmt(m.km,1)+' km':''}${m.kml?' · '+fmt(m.kml,1)+' km/L':''}${m.remoteOnly?' · in Drive':''}</div></div><div class="row"><button class="btn" data-c="open" data-v="${esc(vid)}" data-n="${esc(m.name)}">Open</button><button class="btn" data-c="dl" data-v="${esc(vid)}" data-n="${esc(m.name)}">Download</button>${others.length?`<select data-c="move" data-v="${esc(vid)}" data-n="${esc(m.name)}" aria-label="Move to another car"><option value="">Move to…</option>${others.map(o=>`<option value="${esc(o)}">${esc(GAR[o].name)}</option>`).join('')}</select>`:''}</div></div>`}).join('')||'<p class="note">None yet.</p>'))}
  el.innerHTML=parts.join('')}
 async function openStoredLog(vid,name,quiet){const txt=await store.logText(vid,name);if(txt==null)throw new Error('not available offline');const P=parseText(txt);const st=(await logSettings(vid))[name]||{};
- const S=makeSession(name.replace(/\.(csv|txt|tsv)$/i,''),P.format,P.sigs,{vid,eth:st.eth,map:st.map});S.storeName=name;S.chat=st.chat||[];{const m=(await store.logs(vid)).find(m=>m.name===name);S.created=m?.start||logStart(name,m?.addedAt,S.duration)}
+ const S=makeSession(name.replace(/\.(csv|txt|tsv)$/i,''),P.format,P.sigs,{vid,eth:st.eth,ethSrc:st.ethSrc,map:st.map});S.storeName=name;S.chat=st.chat||[];{const m=(await store.logs(vid)).find(m=>m.name===name);S.created=m?.start||logStart(name,m?.addedAt,S.duration)}
  SESS=SESS.filter(s=>!s.synthetic&&!(s.vid===vid&&s.storeName===name));SESS.push(S);cur=S;syncSess();if(!quiet){SEL=[];RANGE=null;renderAll()}return S}
 $('#saveCloud').onclick=()=>saveCloud();
 $('#graphsPdf').onclick=async()=>{const b=$('#graphsPdf');b.disabled=true;try{const r=await graphPdf($('#askIn').value.trim(),b);toast(`Saved ${r.name}: ${r.count} graphs.`)}catch(e){toast('Could not prepare the graphs: '+(e?.message||e))}b.disabled=false;b.textContent='Download every graph (PDF)'};$('#refreshCloud').onclick=listCloud;
@@ -503,6 +504,20 @@ $('#coMin').onchange=e=>{const V=vehOf(cur);V.coachMinRpm=clamp(+e.target.value|
 
 
 /* ---------- garage <-> store, setup, Drive button ---------- */
+/* ---------- fuel prices (both cars; newest of the typed price and the last fill-up wins) ---------- */
+async function refreshPrices(){try{A.setPrices(await loadPrices())}catch(e){console.warn('prices',e)}}
+function renderPriceCard(){const el=$('#priceCard');if(!el||!cur)return;const P=A.getPrices()||{},bp=blendPrice(P,cur.profile?.eth);
+ const v=k=>P[k]?.price>0?(+P[k].price).toFixed(2):'',src=k=>P[k]?`${P[k].src==='fill-up'?'from your fill-up':'typed'} ${new Date(P[k].at).toLocaleDateString('pt-BR')}`:'not set';
+ el.innerHTML=`<h3 style="margin:0 0 8px">Fuel prices</h3><form class="row" id="priceForm" style="gap:8px;flex-wrap:wrap;align-items:end">
+  <label class="f">Gasolina R$/L<input name="g" inputmode="decimal" value="${v('gasolina')}" placeholder="e.g. 6.29" style="width:110px"></label>
+  <label class="f">Etanol R$/L<input name="e" inputmode="decimal" value="${v('etanol')}" placeholder="e.g. 4.39" style="width:110px"></label>
+  <button class="btn pri">Save prices</button></form>
+  <p class="note" style="margin:8px 0 0">Used for every cost on both cars, here and on the phone. Gasolina: ${esc(src('gasolina'))} · Etanol: ${esc(src('etanol'))}. A fill-up logged later with its price replaces these. ${isFinite(bp)?`This log's fuel (${esc(ethLabel(cur.profile.eth))}) costs <b>R$ ${fmt(bp,2)}/L</b>.`:cur.profile?.eth>0&&cur.profile.eth<100?'This log is a mix, so it needs both prices.':''}</p>`;
+ $('#priceForm').onsubmit=async e=>{e.preventDefault();const d=new FormData(e.target),num=x=>{const t=String(x||'').trim().replace(',','.');return t===''?0:+t};
+  const g=num(d.get('g')),et=num(d.get('e'));if(!isFinite(g)||!isFinite(et)||g<0||et<0||g>50||et>50){toast('Type the prices in R$ per litre, e.g. 6.29');return}
+  const ch={};if(g!==(+P.gasolina?.price||0))ch.gasolina=g;if(et!==(+P.etanol?.price||0))ch.etanol=et;if(!Object.keys(ch).length){toast('Prices unchanged.');return}
+  await savePrices(ch);await refreshPrices();renderFuel();toast('Fuel prices saved. They reach the phone at the next sync.')}}
+
 async function refreshGarage(){const g=await loadGarage();for(const k of Object.keys(GAR))if(!g[k]&&k!=='demo')delete GAR[k];Object.assign(GAR,g);if(Object.keys(g).length)delete GAR.demo;A.setGarage(GAR);
  SESS.forEach(s=>{if(!GAR[s.vid]){s.vid=vlist()[0].id;rebuild(s)}})}
 function showSetup(on=true){$('#setup').hidden=!on}
@@ -514,15 +529,16 @@ $('#vRestore').onclick=()=>$('#vFile').click();
 $('#vFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const added=await importVehicleFile(await f.text());await refreshGarage();showSetup(false);SESS.forEach(s=>{if(s.synthetic){s.vid=vlist()[0].id;rebuild(s)}});renderAll();toast(`Added ${added.map(v=>v.name).join(', ')}`)}catch(err){toast('Not a car profile file: '+(err?.message||err))}};
 $('#vExport').onclick=()=>{const v=GAR[EDV||cur?.vid];if(!v||v.id==='demo')return;save(safeKey(v.name)+'.obdlab-car.json',JSON.stringify(v,null,1))};
 $('#driveBtn').onclick=()=>saveCloud();
-store.on(e=>{if(isSyncing()&&e.type==='doc'&&e.kind==='vehicle')refreshGarage().then(()=>{if(cur)renderCurrentTab()})});
+store.on(e=>{if(isSyncing()&&e.type==='doc'&&e.kind==='vehicle')refreshGarage().then(()=>{if(cur)renderCurrentTab()});
+ if(e.type==='doc'&&(e.kind==='prices'||e.kind==='fillups'))refreshPrices().then(()=>{if(cur)renderCurrentTab()})});
 initI18n($('#driveBtn').parentElement);
 // Claude answers in the page's language by default
 const syncAskLang=()=>{const l=$('#lang');if(l)l.value=LANG==='pt'?'Portuguese (Brazil)':'English'};syncAskLang();document.addEventListener('langchange',syncAskLang);
-mountExtras({$, $$, toast, save, esc, fmt, A, store, getGAR:()=>GAR, getSESS:()=>SESS, getCur:()=>cur, openStoredLog, syncNow});
+mountExtras({$, $$, toast, save, esc, fmt, A, store, getGAR:()=>GAR, getSESS:()=>SESS, getCur:()=>cur, openStoredLog, syncNow, refreshPrices});
 
 /* ---------- theme changes & start ---------- */
 const reth=()=>{if(cur)renderCurrentTab()};new MutationObserver(reth).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});matchMedia('(prefers-color-scheme: dark)').addEventListener('change',reth);
-(async()=>{await refreshGarage();try{const n=await repairOldLogs();if(n)setTimeout(()=>toast(`Corrected ${n} earlier drive${n>1?'s':''} recorded before a fix; Drive gets the corrected copies at the next sync.`),800)}catch(e){console.warn(e)}
+(async()=>{await refreshGarage();await refreshPrices();try{const n=await repairOldLogs();if(n)setTimeout(()=>toast(`Corrected ${n} earlier drive${n>1?'s':''} recorded before a fix; Drive gets the corrected copies at the next sync.`),800)}catch(e){console.warn(e)}
  if(!Object.keys(GAR).length){Object.assign(GAR,{demo:{...clone(GENERIC),id:'demo',name:'Sample car (demo data)',gears:[3.5,2.0,1.35,1.0,0.8],final:4.2,tyre:'175/65 R14'}});A.setGarage(GAR);showSetup(true)}
  try{cur=demo();SESS=[cur];syncSess()}catch(e){console.error(e);$('#hHead').textContent='Could not build the sample log: '+e.message}
  renderAll();showTab(location.hash.slice(1)||'overview');

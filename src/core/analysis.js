@@ -2,11 +2,16 @@
 // Extracted from the original single-file OBD Lab so results stay identical; DOM-free.
 // Vehicle profiles are NOT shipped here: they come from the owner's private Drive (setGarage).
 /* eslint-disable */
+import { blend, ethFromEcu as ecuToEth, ecuForEth, trimFactor, lambdaOr1, airFromAbsLoad, airSpeedDensity, blendPrice } from './fuelcalc.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(x,d=1)=>x==null||!isFinite(x)?'—':(+x).toFixed(d);
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const _mem={};const ls={get(k,d){return k in _mem?_mem[k]:d},set(k,v){_mem[k]=v}};
 let RANGE=null;export function setRange(r){RANGE=r}
+// fuel prices shared by both cars ({gasolina:{price,at,src}, etanol:{…}}), set by the app from Drive + fill-ups
+let PRICES=null;export function setPrices(p){PRICES=p||null;for(const S of SESS)reprice(S)}export function getPrices(){return PRICES}
+// cost only depends on litres and the price, so a price change doesn't need a full rebuild
+function reprice(S){const F=S?.fuel;if(!F?.ok)return;F.price=blendPrice(PRICES,S.profile?.eth);F.cost=isFinite(F.price)?F.L*F.price:NaN}
 
 const CTX={all:'whole log',running:'engine running',warmed:'after warm-up',warmidle:'warm idle',closed:'warm, closed loop',cruise:'warm cruise'};
 const CAT={
@@ -17,6 +22,7 @@ const CAT={
  amb:{l:'Ambient air temp',pt:'Temp. ambiente',u:'°C',g:'Temperatures',what:'Outside air temperature.'},
  map:{l:'Manifold pressure (MAP)',pt:'Pressão absoluta do coletor',u:'kPa',g:'Air',ok:[25,40],warn:[20,48],ctx:'warmidle',what:'Absolute pressure in the intake manifold: low = strong vacuum (light load), near barometric = full load.',fuel:'Speed-density engines compute air mass from MAP. High idle MAP points to a vacuum leak, retarded timing or low compression; a biased sensor skews fuelling.'},
  maf:{l:'Mass air flow (MAF)',pt:'Fluxo de massa de ar',u:'g/s',g:'Air',ok:[1.2,3.5],warn:[0.8,5],ctx:'warmidle',what:'Mass of air per second entering the engine.',fuel:'Fuel needed is proportional to air: fuel = MAF ÷ AFR.'},
+ maf_ecu:{l:'Air mass (ECU, from absolute load)',pt:'Massa de ar (ECU, pela carga absoluta)',u:'g/s',g:'Air',derived:1,ok:[1.2,3.5],warn:[0.8,5],ctx:'warmidle',what:'The ECU’s own air-mass figure, recovered from absolute load (PID 43): load × 1.184 g/L × displacement × rpm ÷ 120. Uses the ECU’s real volumetric-efficiency table, so it beats the speed-density estimate.'},
  maf_est:{l:'Air mass (estimated)',pt:'Massa de ar (estimada)',u:'g/s',g:'Air',derived:1,ok:[1.2,3.5],warn:[0.8,5],ctx:'warmidle',what:'Speed-density estimate: rpm, displacement, volumetric efficiency, MAP and IAT through the ideal gas law.'},
  baro:{l:'Barometric pressure',pt:'Pressão barométrica',u:'kPa',g:'Air',ok:[90,104],warn:[80,106],ctx:'all',what:'Atmospheric pressure, about 100 kPa near sea level (Teresina ≈ 72 m).'},
  tps:{l:'Throttle position',pt:'Posição da borboleta',u:'%',g:'Engine',ok:[0,20],warn:[0,25],ctx:'warmidle',what:'Throttle plate opening. Absolute TPS often reads 10–20 % fully closed.',fuel:'More throttle, more air, more fuel. Closed throttle at speed should trigger fuel cut-off.'},
@@ -115,7 +121,7 @@ const vehOf=S=>GAR[S?.vid]||vlist()[0];
 function pickVehicle(fname){const f=String(fname).toLowerCase();for(const v of vlist()){const keys=String(v.match||'').toLowerCase().split(',').map(x=>x.trim()).filter(Boolean);if(keys.some(k=>f.includes(k)))return v.id}const last=ls.get('obdlab.lastVid',null);return GAR[last]?last:vlist()[0].id}
 const tyreD=t=>{const m=String(t||'').match(/(\d{3})\s*\/\s*(\d{2})\s*Z?R?\s*(\d{2})/i);return m?(+m[3]*25.4+2*m[1]*m[2]/100)/1000:NaN};
 const gearSpeeds=P=>{const D=tyreD(P.tyre);if(!(Array.isArray(P.gears)&&P.gears.length&&P.final>0&&D>0))return null;return P.gears.map(r=>1000/(r*P.final)*Math.PI*D*60/1000)};
-const fuelProps=p=>{const x=(p.eth||0)/100,dG=0.755,dE=0.809,d=(1-x)*dG+x*dE,m=x*dE/d;return{afr:(1-m)*12.9+m*8.4,dens:d*1000,x}};
+const fuelProps=p=>blend(p.eth||0);
 const ethLabel=e=>e==0?'Gasolina C (E30 pump gasoline)':e==100?'Etanol hidratado (E100)':`${100-e}% gasolina C + ${e}% etanol`;
 
 /* ---------- parsing ---------- */
@@ -176,13 +182,13 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const safeKey=s=>String(s).toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,40)||'sig';
 function makeSession(name,format,raw,opt={}){
  const vid=opt.vid&&GAR[opt.vid]?opt.vid:pickVehicle(name);
- const S={id:uid(),created:Date.now(),name,format,raw,map:{},vid,eth:opt.eth??GAR[vid].eth??0,synthetic:!!opt.synthetic,chat:[]};
+ const S={id:uid(),created:Date.now(),name,format,raw,map:{},vid,eth:opt.eth??GAR[vid].eth??0,ethSrc:opt.ethSrc||'car',synthetic:!!opt.synthetic,chat:[]};
  const used=new Set();raw.forEach(r=>{let k=opt.map?.[r.raw]||classify(r.raw,r.unit)||'x_'+safeKey(r.raw);let kk=k,i=2;while(used.has(kk))kk=k+'_'+(i++);used.add(kk);S.map[r.raw]=kk});
- ethFromEcu(S,false);
+ ethFromEcu(S,S.ethSrc!=='user');   // the ECU's ethanol reading sets the blend unless the owner chose one for this log
  rebuild(S);return S}
-function ethFromEcu(S,apply){const er=S.raw.find(r=>(S.map[r.raw]||'').replace(/_\d+$/,'')==='ethanol');S.ethEcu=null;if(!er)return;const v=er.v.filter(x=>isFinite(x)&&x>=0&&x<=100).sort((a,b)=>a-b);if(v.length<3)return;const m=v[v.length>>1];S.ethEcu=m;S.ethEcuConst=v[0]===v[v.length-1];S.ethEcuN=v.length;if(apply)S.eth=Math.round(clamp((m-27)/(95-27),0,1)*20)*5}
+function ethFromEcu(S,apply){const er=S.raw.find(r=>(S.map[r.raw]||'').replace(/_\d+$/,'')==='ethanol');S.ethEcu=null;if(!er)return;const v=er.v.filter(x=>isFinite(x)&&x>=0&&x<=100).sort((a,b)=>a-b);if(v.length<3)return;const m=v[v.length>>1];S.ethEcu=m;S.ethEcuConst=v[0]===v[v.length-1];S.ethEcuN=v.length;if(apply){S.eth=ecuToEth(m);S.ethSrc='ecu'}}
 const ethText=S=>ethLabel(S.eth??0)+(S.ethEcu!=null?` · the ECU reports ${fmt(S.ethEcu,0)} % ethanol`:'');
-const ecuEthSlider=m=>Math.round(clamp((m-27)/(95-27),0,1)*20)*5;
+const ecuEthSlider=m=>ecuToEth(m);
 function rebuild(S){
  const V=vehOf(S);S.vid=V.id;S.profile={...clone(GENERIC),...V,eth:S.eth??V.eth??0,idle:(V.ranges&&V.ranges.rpm)||[700,950],ref:V.ref||{}};
  const sig={};let t0=Infinity,t1=-Infinity;
@@ -210,7 +216,8 @@ function buildGrid(S){const n=Math.max(2,Math.floor(S.duration/S.dt)+1),t=new Fl
 function addDerived(S,k,arr){S.grid[k]=arr;S.signals[k]={k,base:k,raw:'(computed)',u:CAT[k]?.u||'',t:S.grid.t,v:arr,derived:1}}
 function derive(S){const G=S.grid,n=G.t.length,P=S.profile;
  if(G.stft1&&G.ltft1){const a=new Float64Array(n);for(let i=0;i<n;i++)a[i]=G.stft1[i]+G.ltft1[i];addDerived(S,'trim_total',a)}
- if(!G.maf&&G.map&&G.rpm){const a=new Float64Array(n),Vd=P.cc/1e6;for(let i=0;i<n;i++){const iat=isFinite(G.iat?.[i])?G.iat[i]:35,rho=G.map[i]*1000/(287.05*(iat+273.15));a[i]=G.rpm[i]/120*Vd*P.ve*rho*1000}addDerived(S,'maf_est',a)}
+ if(!G.maf&&G.load_abs&&G.rpm){const a=new Float64Array(n);for(let i=0;i<n;i++)a[i]=airFromAbsLoad(G.load_abs[i],G.rpm[i],P.cc);addDerived(S,'maf_ecu',a)}
+ if(!G.maf&&G.map&&G.rpm){const a=new Float64Array(n);for(let i=0;i<n;i++)a[i]=airSpeedDensity(G.map[i],G.iat?.[i],G.rpm[i],P.cc,P.ve);addDerived(S,'maf_est',a)}
  if(G.speed){const a=new Float64Array(n).fill(NaN),w=Math.max(1,Math.round(1.5/S.dt));for(let i=w;i<n-w;i++)a[i]=(G.speed[i+w]-G.speed[i-w])/3.6/(2*w*S.dt);addDerived(S,'accel',a)}
  if(G.speed&&G.rpm){const a=new Float64Array(n).fill(NaN);for(let i=0;i<n;i++)if(G.speed[i]>8&&G.rpm[i]>900)a[i]=G.speed[i]/G.rpm[i]*1000;addDerived(S,'ratio',a)}
  if(!G.grade&&G.alt&&G.speed){const d=new Float64Array(n);for(let i=1;i<n;i++)d[i]=d[i-1]+(isFinite(G.speed[i])?G.speed[i]:0)/3.6*S.dt;
@@ -227,12 +234,17 @@ function computeMasks(S){const G=S.grid,n=G.t.length,M={};const mk=()=>new Uint8
   M.cruise[i]=warm&&run&&spd&&spd[i]>40&&acc&&Math.abs(acc[i])<0.35?1:0;
   M.closed[i]=fs?(fs[i]===2&&run?1:0):(warm&&run&&!dec&&(!rpm||rpm[i]<4200)?1:0)}
  S.masks=M}
-function fuel(S){const G=S.grid,M=S.masks,P=S.profile,n=G.t.length,dt=S.dt,fp=fuelProps(P),F={};const air=G.maf||G.maf_est;
- let rate=null;if(G.fuel_rate){rate=Float64Array.from(G.fuel_rate,(x,i)=>x*P.cal);F.src='Fuel rate reported by the ECU';F.conf='high'}
+function fuel(S){const G=S.grid,M=S.masks,P=S.profile,n=G.t.length,dt=S.dt,fp=fuelProps(P),F={},cal=P.cal>0?P.cal:1;
+ // air source, best first: MAF sensor > the ECU's own air mass (absolute load) > speed-density with an assumed VE
+ const airK=G.maf?'maf':G.maf_ecu?'maf_ecu':G.maf_est?'maf_est':null,air=airK?G[airK]:null,hasTrim=!!(G.stft1||G.ltft1),hasLam=!!G.lambda_cmd;
+ let rate=null;F.cal=cal;
+ if(G.fuel_rate){rate=Float64Array.from(G.fuel_rate,x=>x*cal);F.method='ecu';F.src='fuel rate reported by the ECU (PID 5E)';F.conf='high'}
  else if(air){rate=new Float64Array(n);let cut=0,dec=0;for(let i=0;i<n;i++){if(!M.running[i]||!isFinite(air[i])){rate[i]=0;continue}
-   if(M.decel[i]){dec++;const o=G.o2s1?.[i];if(isFinite(o)?o<0.3:G.rpm[i]>1400){rate[i]=0;cut++;continue}}   // no front O2 logged: fuel is only cut above ~1400 rpm
-   let lam=G.lambda_cmd?.[i];lam=isFinite(lam)&&lam>0.6&&lam<1.4?lam:1;rate[i]=air[i]/(fp.afr*lam)*3600/fp.dens*P.cal}
-  F.src=G.maf?'MAF sensor ÷ stoichiometric AFR':'Speed-density estimate (MAP, IAT, rpm, VE '+P.ve+')';F.conf=G.maf?'medium':(P.cal!==1?'medium (calibrated)':'low until calibrated with a fill-up');F.cutShare=dec?cut/dec:null}
+   if(M.decel[i]){dec++;const o=G.o2s1?.[i];if(G.fuel_status?.[i]===4||(isFinite(o)?o<0.3:G.rpm[i]>1400)){rate[i]=0;cut++;continue}}   // fuel cut: status 4, a lean front O2, or (no O2 logged) above ~1400 rpm
+   rate[i]=air[i]*trimFactor(G.stft1?.[i],G.ltft1?.[i])/(fp.afr*lambdaOr1(G.lambda_cmd?.[i]))*3600/fp.dens*cal}
+  F.method=airK;F.trims=hasTrim;F.lambda=hasLam;
+  F.src={maf:'MAF sensor',maf_ecu:'the ECU\u2019s air mass from absolute load (PID 43)',maf_est:'speed-density (MAP, IAT, rpm, assumed VE '+P.ve+')'}[airK]+(hasTrim?' \u00d7 (1 + fuel trims)':'')+' \u00f7 (stoichiometric AFR'+(hasLam?' \u00d7 commanded \u03bb':'')+')';
+  F.conf=cal!==1?'high (calibrated with your fill-ups)':airK==='maf_est'?'low until calibrated with fill-ups':'medium until calibrated with fill-ups';F.cutShare=dec?cut/dec:null}
  if(G.fuel_rate_app){let a=0;for(let i=0;i<n;i++)if(isFinite(G.fuel_rate_app[i]))a+=G.fuel_rate_app[i]*dt/3600;F.appL=a}
  F.ok=!!rate&&!!G.speed;if(!rate){S.fuel=F;return}
  if(!G.fuel_rate)addDerived(S,'fuel_rate_est',rate);
@@ -241,7 +253,8 @@ function fuel(S){const G=S.grid,M=S.masks,P=S.profile,n=G.t.length,dt=S.dt,fp=fu
   const b=bands.find(b=>v>=b.a&&v<b.b)||bands[0];b.L+=r*dt/3600;b.km+=v*dt/3600;b.t+=dt}}
  const w=Math.max(1,Math.round(10/dt));let sr=0,sv=0;for(let i=0;i<n;i++){sr+=isFinite(rate[i])?rate[i]:0;sv+=G.speed&&isFinite(G.speed[i])?G.speed[i]:0;if(i>=w){sr-=isFinite(rate[i-w])?rate[i-w]:0;sv-=G.speed&&isFinite(G.speed[i-w])?G.speed[i-w]:0}if(i>=w&&sv/w>3)kml[i]=Math.min(40,(sv/w)/Math.max(sr/w,0.05))}
  addDerived(S,'fuel_cum',cum);if(G.speed)addDerived(S,'kml_inst',kml);
- Object.assign(F,{L,km,kml:L>0.02?km/L:NaN,l100:km>0.2?L/km*100:NaN,idleL,idleT,runT,bands,cost:L*(P.price||0)});
+ const price=blendPrice(PRICES,P.eth);
+ Object.assign(F,{L,Lraw:L/cal,km,kml:L>0.02?km/L:NaN,l100:km>0.2?L/km*100:NaN,idleL,idleT,runT,bands,price,cost:isFinite(price)?L*price:NaN});
  let hw=0;if(G.speed)for(let i=0;i<n;i++)if(G.speed[i]>70)hw+=G.speed[i]*dt/3600;F.hwShare=km>0?hw/km:0;
  const R=P.ref||{},x=fp.x,mix=(g,e)=>g&&e?1/((1-x)/g+x/e):(x===0?g:x===1?e:null);const rc=mix(R.cg,R.ce),rh=mix(R.hg,R.he);
  F.refKml=rc&&rh?1/((1-F.hwShare)/rc+F.hwShare/rh):(rc||rh||null);S.fuel=F}
@@ -275,7 +288,7 @@ function runChecks(S){const G=S.grid,M=S.masks,F=S.fuel||{},P=S.profile,C=[],n=G
  const add=o=>C.push(o),has=k=>!!G[k];
  const obd=['rpm','speed','ect','iat','map','maf','tps','load','stft1','ltft1','o2s1','timing','vbat','fuel_rate'].some(has);
  if(!obd){add({g:'Data',s:'bad',t:'No engine data in this log: only phone GPS / motion sensors were recorded',v:`${fmt(dur,1)} min`,d:'The OBD adapter was not connected (or not responding) while Torque recorded this file, so there is nothing from the engine to analyse. In Torque, wait until the adapter and ECU icons stop flashing before you start driving, or start a new log after it connects.'});return C}
- if(S.ethEcu!=null){const exp=27+(95-27)*(S.eth??0)/100;if(Math.abs(S.ethEcu-exp)>20)add({g:'Fuel',s:'warn',t:`ECU ethanol reading (${fmt(S.ethEcu,0)} %) doesn't match the fuel you set (${ethLabel(S.eth??0)})`,v:S.ethEcuConst?`constant in all ${S.ethEcuN} samples`:`median ${fmt(S.ethEcu,0)} %`,d:`On most Brazilian flex cars there is no physical ethanol sensor: this PID reports what the ECU believes is in the tank. ${S.ethEcuConst?`It reads exactly ${fmt(S.ethEcu,0)} % in every sample, which is worth questioning. `:''}Compare it with the fuel trims: they show whether the fuel the ECU actually injects matches what is in the tank. The fuel estimates here use the fuel you set in Logs, not this reading.`})}
+ if(S.ethEcu!=null){const exp=ecuForEth(S.eth??0);if(Math.abs(S.ethEcu-exp)>20)add({g:'Fuel',s:'warn',t:`ECU ethanol reading (${fmt(S.ethEcu,0)} %) doesn't match the fuel you set (${ethLabel(S.eth??0)})`,v:S.ethEcuConst?`constant in all ${S.ethEcuN} samples`:`median ${fmt(S.ethEcu,0)} %`,d:`On most Brazilian flex cars there is no physical ethanol sensor: this PID reports what the ECU believes is in the tank. ${S.ethEcuConst?`It reads exactly ${fmt(S.ethEcu,0)} % in every sample, which is worth questioning. `:''}Compare it with the fuel trims: they show whether the fuel the ECU actually injects matches what is in the tank. The fuel estimates here use the fuel you set in Logs, not this reading.`})}
  const want=['rpm','speed','ect','iat','map','tps','load','stft1','ltft1','o2s1','o2s2','timing','fuel_status'];
  const miss=want.filter(k=>!has(k)&&!(k==='map'&&has('maf')));
  add({g:'Data',s:miss.length>5?'warn':'ok',t:miss.length?`${miss.length} useful PIDs missing from this log`:'All the key PIDs were recorded',v:`${S.nSig||Object.keys(S.signals).length} signals · ${fmt(dur,1)} min`,d:(miss.length?`Missing: <b>${miss.map(k=>esc(CAT[k].l)).join(', ')}</b>. Add them in your OBD app for a sharper diagnosis. `:'')+`Typical spacing between readings: ${fmt(S.rate,2)} s. Fewer PIDs per log means faster sampling.`});
@@ -407,7 +420,7 @@ function coachProfile(S){const V=vehOf(S),sh=shiftSheet(S);if(!sh)return null;co
  const fp=fuelProps({eth:S.eth||0}),rr=(V.ranges||{});
  return{type:'obd-coach-profile',v:1,made:new Date().toISOString(),vid:V.id,vehicle:V.name,kmh1000:sh.v.map(x=>+x.toFixed(2)),gearsKnown:sh.known,
   floor:{light:sh.min,med:sh.min+300,heavy:Math.min(sh.min+800,3200)},lug:{rpm:1200,loadPct:55},cross,yourShiftRpm:med,
-  fuel:{afr:+fp.afr.toFixed(2),dens:Math.round(fp.dens),label:ethLabel(S.eth||0)},idle:rr.rpm||[700,950],ect:rr.ect||[85,105],vbat:rr.vbat||[12.4,14.8],cc:V.cc||999,ve:V.ve||0.8,hill:hillParams(S),logs:ge.logs}}
+  fuel:{afr:+fp.afr.toFixed(2),dens:Math.round(fp.dens),label:ethLabel(S.eth||0),eth:S.eth||0},idle:rr.rpm||[700,950],ect:rr.ect||[85,105],vbat:rr.vbat||[12.4,14.8],cc:V.cc||999,ve:V.ve||0.8,hill:hillParams(S),logs:ge.logs}}
 
 export{setCurrent,uid,safeKey,R2,BUILTIN,esc,fmt,clamp,CTX,CAT,GROUPS,RULES,classify,BASE_NOTES,GENERIC,clone,vlist,vehOf,pickVehicle,tyreD,gearSpeeds,fuelProps,ethLabel,
  parseText,normUnit,csvRows,makeSession,ethFromEcu,ethText,ecuEthSlider,rebuild,resample,buildGrid,addDerived,derive,computeMasks,fuel,gears,stat,refFor,judge,lab,unitOf,

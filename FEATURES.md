@@ -45,6 +45,8 @@ Legend: `[ ]` not yet · `[x]` built and tested (engines: unit/parity tests; scr
 - [x] *L* XY & maps: 15 diagnostic presets (thermo, trim map, LTFT map, idle vacuum, O2 vs trim, catalyst, knock, gears, sweet spot, decel, MAF, IAT, charge, operating map, fuel map), filters with fallback **(P2)**
 - [x] *L* Stats per sensor vs healthy ranges **(P2)**
 - [x] *L* Fuel: ECU rate / MAF / speed-density, km/L, idle fuel, calibration factor **(P2)**
+- [x] *N* Fuel estimate per car: ECU rate > MAF > ECU air mass from absolute load (PID 43) > speed-density; fuel trims, commanded λ, blend from the ECU ethanol reading, fuel status for fuel cut; phone polls the best source and uses it live; fill-up calibration no longer compounds
+- [x] *N* Fuel prices (gasolina / etanol) shared by both cars, typed on the computer or the phone or taken from the newest fill-up; every cost priced for the blend in the tank
 - [x] *L* Map: GPS route, frozen-GPS and jump removal, colour scales, 100 m fuel segments, stop clusters, route comparison (heading-aware), Leaflet HTML export **(P2)**
 - [x] *N* Real street-map tiles **(P2)** · toggle on the Map tab (CARTO/OpenStreetMap); needs internet, falls back to the drawing
 - [x] *L* Reference tab: healthy ranges with Portuguese names **(P2)**

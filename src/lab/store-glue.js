@@ -4,6 +4,7 @@ import { driveRemote } from '../drive.js';
 import { getToken } from '../auth.js';
 import { gearSpeeds, GENERIC, parseText, makeSession } from '../core/analysis.js';
 import { repairCsv, idleMap, scaleMapColumn } from '../core/repair.js';
+import { currentPrices } from '../core/fuelcalc.js';
 
 export const store = new Store({ local: indexedDbLocal(), remote: driveRemote() });
 
@@ -38,7 +39,7 @@ export async function saveLog(S, text) {
   await store.addLog(S.vid, S.name.endsWith('.csv') ? S.name : S.name + '.csv', text, { start: S.created, durationMin: S.duration / 60, km: S.fuel?.km, kml: S.fuel?.kml });
 }
 export async function saveLogSettings(S) {
-  await store.addItem(S.vid, 'logsettings', { id: S.name, eth: S.eth, map: S.map, chat: (S.chat || []).slice(-16) });
+  await store.addItem(S.vid, 'logsettings', { id: S.name, eth: S.eth, ethSrc: S.ethSrc, map: S.map, chat: (S.chat || []).slice(-16) });
 }
 export async function logSettings(vid) {
   const m = {}; for (const it of await store.items(vid, 'logsettings')) m[it.id] = it; return m;
@@ -109,4 +110,18 @@ export async function repairOldLogs() {
     }
   }
   return fixed;
+}
+
+// ---------- fuel prices (shared by both cars, synced as road/prices.json) ----------
+// The newest of the price typed in and the price on a logged fill-up wins, per fuel.
+export async function loadPrices() {
+  const doc = await store.getDoc('road', 'prices'), fills = [];
+  for (const v of await store.vehicles()) fills.push(...await store.items(v.id, 'fillups'));
+  return currentPrices(doc, fills);
+}
+/** p: {gasolina?: number, etanol?: number} in R$/L; only the fuels given are changed. */
+export async function savePrices(p) {
+  const doc = (await store.getDoc('road', 'prices')) || {}, at = Date.now();
+  for (const k of ['gasolina', 'etanol']) if (k in p) doc[k] = p[k] > 0 ? { price: +(+p[k]).toFixed(3), at } : null;
+  await store.putDoc('road', 'prices', doc);
 }

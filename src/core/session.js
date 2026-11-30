@@ -13,11 +13,13 @@ import { FeatureEngine } from './features.js';
 import { PIDS, parse01, decode, addSupported, decodeVIN, decodeAsciiInfo, vinInfo, fingerprint, decodeDTCs, decodeReadiness } from './obd.js';
 import { matchVehicle, guessVehicleFromRatios } from './store.js';
 import { summarize } from './summary.js';
+import { blendPrice, ethFromEcu } from './fuelcalc.js';
 
 // values the coach reads, by PID (same mapping as the original app)
-const NAME = { '04': 'load', '05': 'ect', '0B': 'map', '0C': 'rpm', '0D': 'spd', '0F': 'iat', '10': 'maf', '11': 'tps', '42': 'vbat', '45': 'tps' };
+const NAME = { '04': 'load', '05': 'ect', '0B': 'map', '0C': 'rpm', '0D': 'spd', '0F': 'iat', '10': 'maf', '11': 'tps', '42': 'vbat', '45': 'tps',
+  '43': 'loadAbs', '5E': 'fuelRate', '44': 'lam', '06': 'stft', '07': 'ltft', '52': 'eth', '03': 'fs' };   // the last row feeds the live fuel estimate
 // health/analysis PIDs recorded when the car supports them (slow rotation; batched on CAN)
-const HEALTH = ['0B', '05', '06', '07', '14', '15', '42', '0F', '0E', '44', '52', '49', '2F', '33', '46', '5C', '1F', '31', 'A6'];
+const HEALTH = ['0B', '05', '06', '07', '14', '15', '42', '0F', '0E', '44', '52', '03', '43', '49', '2F', '33', '46', '5C', '1F', '31', 'A6'];
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const p2 = n => String(n).padStart(2, '0');
@@ -39,7 +41,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
   const coachProfileOf = v => {
     const known = v?.kmh1000?.length ? v.kmh1000 : (v && learnedK[v.id]) || [];
     const p = v?.coach && validProfile(v.coach) ? v.coach : { type: 'obd-coach-profile', v: 1, kmh1000: known, ...(v?.coach || {}), ...(v?.coach?.kmh1000?.length ? {} : { kmh1000: known }) };
-    if (v) { p.vehicle = v.name; if (!p.cc && v.cc) p.cc = v.cc; if (!p.ve && v.ve) p.ve = v.ve; }
+    if (v) { p.vehicle = v.name; if (!p.cc && v.cc) p.cc = v.cc; if (!p.ve && v.ve) p.ve = v.ve; p.cal = v.cal > 0 ? v.cal : 1; }
     // this car's speedometer/tyre offset, learned while identifying it (gears are detected against the real ratios)
     const sc = v && store?.get ? store.get('gearscale:' + v.id, 1) : 1;
     if (sc !== 1 && p.kmh1000?.length) p.kmh1000 = p.kmh1000.map(k => +(k * sc).toFixed(3));
@@ -83,7 +85,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
 
   // ---- identity / supported PIDs ----
   let linkInfo = null;
-  let SUP = new Set(), MULTI = 0, SUFFIX = '', FAST = [], SLOW = [], LOGGED = [], protocol = '', identity = null;
+  let SUP = new Set(), MULTI = 0, SUFFIX = '', FAST = [], SLOW = [], LOGGED = [], protocol = '', identity = null, FUELSRC = '';
   const ratioSamples = [];
 
   // ---- recording (Torque-compatible CSV, streamed out with drainCsv) ----
@@ -226,9 +228,11 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
     SUP = new Set();
     if (addSupported(s0, 1, 0x00, SUP)) { const s1 = yield* tryCmd('0120'); if (addSupported(s1, 1, 0x20, SUP)) { const s2 = yield* tryCmd('0140'); if (addSupported(s2, 1, 0x40, SUP)) { const s3 = yield* tryCmd('0160'); if (addSupported(s3, 1, 0x60, SUP)) { const s4 = yield* tryCmd('0180'); if (addSupported(s4, 1, 0x80, SUP)) { const s5 = yield* tryCmd('01A0'); addSupported(s5, 1, 0xA0, SUP); } } } } }
     const tp = SUP.has('11') ? '11' : SUP.has('45') ? '45' : null;
-    FAST = ['0C', '0D', tp, SUP.has('04') ? '04' : null, SUP.has('10') ? '10' : SUP.has('0B') ? '0B' : null].filter(Boolean);
+    // fast cycle: the best air source the car has (MAF > absolute load = the ECU's own air mass > MAP), plus the ECU fuel rate if offered
+    FAST = ['0C', '0D', tp, SUP.has('04') ? '04' : null, SUP.has('10') ? '10' : SUP.has('43') ? '43' : SUP.has('0B') ? '0B' : null, SUP.has('5E') ? '5E' : null].filter(Boolean);
     SLOW = HEALTH.filter(p => SUP.has(p) && PIDS[p] && !FAST.includes(p));
     if (!SUP.has('10') && SUP.has('0B') && !SLOW.includes('0F')) SLOW.push('0F');
+    FUELSRC = (SUP.has('5E') ? 'ECU fuel rate' : SUP.has('10') ? 'MAF' : SUP.has('43') ? 'absolute load' : SUP.has('0B') ? 'MAP estimate' : 'none') + (SUP.has('44') ? ' + λ' : '') + (SUP.has('06') ? ' + trims' : '') + (SUP.has('52') ? ' + ethanol %' : '');
     LOGGED = [...FAST, ...SLOW];
     mapScale = 1;
     idleMap.length = 0;
@@ -255,8 +259,8 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
 
   api.drive = function* drive(linkKind = '') {
     status('initialising…', 'warn');
-    const info = yield* initElm(); linkInfo = { kind: linkKind, mode: info.mode, multi: MULTI, suffix: SUFFIX, fast: FAST, slow: SLOW };
-    status(`${linkKind} · ${info.mode}`, 'ok');
+    const info = yield* initElm(); linkInfo = { kind: linkKind, mode: info.mode, multi: MULTI, suffix: SUFFIX, fast: FAST, slow: SLOW, fuel: FUELSRC };
+    status(`${linkKind} · ${info.mode} · fuel from ${FUELSRC}`, 'ok');
     yield* readIdentity();
     yield* readCodes();
     let slowAt = 0, rot = 0, si = 0, repl = 0, replT = now;
@@ -336,7 +340,10 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
     if (start && vid) {
       const mins = (clock() - start) / 60000, hk = 'drivehist:' + vid, hist = store?.get ? store.get(hk, []) : [];
       const car = vehicles.find(v => v.id === vid) || {};
-      info.sum = summarize(coach.TRIP, mins, { lug: coach.profile.lug?.rpm, ect: coach.profile.ect, price: car.price || 0, history: hist });
+      // cost: the shared fuel prices for the blend the ECU reported on this drive (else the car's usual fuel)
+      const T = coach.TRIP, eth = T.ethN ? ethFromEcu(T.ethSum / T.ethN) : (car.eth ?? 0), bp = blendPrice(car.prices, eth);
+      info.sum = summarize(T, mins, { lug: coach.profile.lug?.rpm, ect: coach.profile.ect, price: isFinite(bp) ? bp : (car.price || 0), history: hist });
+      info.sum.eth = eth;
       if (mins > 3 && store?.set) store.set(hk, [...hist, { at: start, mins, maxEct: coach.TRIP.maxEct }].slice(-12));
       info.car = car.name || null;
       if (store?.set && ghN > 50) store.set('gearhist:' + vid, ghMerge(store.get('gearhist:' + vid, {}), GH));

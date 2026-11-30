@@ -8,6 +8,7 @@
 const u8 = b => b[0], pct = b => b[0] * 100 / 255, temp = b => b[0] - 40, trim = b => (b[0] - 128) * 100 / 128;
 const u16 = b => b[0] * 256 + b[1];
 export const PIDS = {
+  '03': { n: 2, name: 'Fuel system status', f: b => b[0], tier: 3 },      // 1 open loop cold · 2 closed loop · 4 open loop load/decel (fuel cut) · 8/16 fault
   '04': { n: 2, name: 'Engine Load(%)', f: pct, tier: 1 },
   '05': { n: 1, name: 'Engine Coolant Temperature(°C)', f: temp, tier: 3 },
   '06': { n: 1, name: 'Fuel Trim Bank 1 Short Term(%)', f: trim, tier: 2 },

@@ -2,6 +2,7 @@
 // call tick(now) after each OBD update, read the returned state to draw the screen.
 // Extracted from the original OBD Coach app so behaviour stays identical.
 /* eslint-disable */
+import { blend, ethFromEcu, airFromAbsLoad, airSpeedDensity, litresPerHour } from './fuelcalc.js';
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 export const COACH_DEFAULTS={type:'obd-coach-profile',v:1,kmh1000:[],floor:{light:1500,med:1800,heavy:2300},lug:{rpm:1200,loadPct:55},
  cross:{},yourShiftRpm:{},fuel:{afr:12.9,dens:755,label:'Gasolina C (E30)'},idle:[700,950],ect:[88,105],vbat:[12.4,14.8],cc:1000,ve:0.8,hill:{upRpmPerPct:50,downRpmPerPct:30}};
@@ -85,7 +86,13 @@ function hillAhead(){if(!GEO||!isFinite(HEAD)||!(V.spd>15)||!HM.size)return null
 const V={rpm:NaN,spd:NaN,tps:NaN,load:NaN,maf:NaN,map:NaN,ect:NaN,iat:NaN,vbat:NaN};
 let tpsMin=Infinity,tpsMax=-Infinity;
 const pedal=()=>{if(!isFinite(V.tps))return NaN;if(V.rpm<1100&&V.spd<3)tpsMin=Math.min(tpsMin,V.tps);if(!isFinite(tpsMin))tpsMin=V.tps;tpsMin=Math.min(tpsMin,V.tps);tpsMax=Math.max(tpsMax,V.tps,tpsMin+55);return clamp((V.tps-tpsMin)/(tpsMax-tpsMin)*100,0,100)};
-function fuelGs(){let maf=V.maf;if(!isFinite(maf)&&isFinite(V.map)&&isFinite(V.rpm)){const T=(isFinite(V.iat)?V.iat:30)+273.15;maf=V.map*1000/(287.05*T)*(PROF.cc||999)*1e-6*(PROF.ve||0.8)*V.rpm/120*1000}return isFinite(maf)?maf/PROF.fuel.afr:NaN}
+// live fuel flow in L/h, best source first: ECU fuel rate (5E) > MAF > the ECU's air mass from absolute load (43) > speed-density;
+// with fuel trims, commanded lambda, the blend the ECU reports (52) and this car's fill-up calibration
+const liveFuel=()=>isFinite(V.eth)?blend(ethFromEcu(V.eth)):PROF.fuel;
+function fuelLh(){const cal=PROF.cal>0?PROF.cal:1,cc=PROF.cc||999;if(isFinite(V.fuelRate))return V.fuelRate*cal;let air=V.maf;
+ if(!isFinite(air)&&isFinite(V.loadAbs)&&isFinite(V.rpm))air=airFromAbsLoad(V.loadAbs,V.rpm,cc);
+ if(!isFinite(air)&&isFinite(V.map)&&isFinite(V.rpm))air=airSpeedDensity(V.map,isFinite(V.iat)?V.iat:30,V.rpm,cc,PROF.ve||0.8);
+ return isFinite(air)?litresPerHour(air,{stft:V.stft,ltft:V.ltft,lambda:V.lam,fuel:liveFuel()})*cal:NaN}
 const C={rHist:[],cutSince:0,gear:null,gCand:null,gCnt:0,lastGearChange:0,prompt:null,cond:null,condSince:0,clearSince:0,spdHist:[],kmlEma:NaN,neutralSince:0,lugSince:0};
 const TRIP={};function resetTrip(){Object.assign(TRIP,{replay:REPLAY?REPLAY.name:null,start:clockNow(),rows:[],km:0,L:0,moveT:0,greenT:0,inGearT:0,idleT:0,idleL:0,cutT:0,neutralT:0,lugT:0,prompts:{up:0,down:0},followed:{up:0,down:0},pend:null,lastT:null,maxEct:-99,gearT:{}})}
 function gearFromRatio(){if(!(V.spd>4)||!(V.rpm>600))return null;const r=V.spd/(V.rpm/1000);let best=null,bd=1;K().forEach((k,i)=>{const d=Math.abs(r-k)/k;if(d<bd){bd=d;best=i+1}});return bd<0.07?best:null}
@@ -155,7 +162,7 @@ function coachTick(now){
   else if(HA.avg<-4&&G>-2)ahead={up:false,pct:HA.min}}
  if(TRIP.lastT)TRIP.gradeKm=TRIP.gradeKm||{};
  // live economy
- const fg=cut?0:fuelGs(),Lh=isFinite(fg)?fg*3600/PROF.fuel.dens:NaN;
+ const Lh=cut?0:fuelLh();if(isFinite(V.eth)){TRIP.ethSum=(TRIP.ethSum||0)+V.eth;TRIP.ethN=(TRIP.ethN||0)+1}
  const kml=V.spd>3&&Lh>0?V.spd/Lh:V.spd>3&&cut?99:NaN;
  if(isFinite(kml))C.kmlEma=isFinite(C.kmlEma)?C.kmlEma+(Math.min(kml,99)-C.kmlEma)*0.12:Math.min(kml,99);
  // trip integrals

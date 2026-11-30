@@ -5,16 +5,16 @@
 //     vehicles/<vid>/vehicle.json      profile + identity (VINs, fingerprints)
 //     vehicles/<vid>/logs/<name>.csv   drives (immutable)
 //     vehicles/<vid>/<doc>.json        learning, health, fillups, maintenance, codes, experiments, routebests
-//     road/hills.json, road/stops.json, road/routes.json
+//     road/hills.json, road/stops.json, road/routes.json, road/prices.json (fuel prices, both cars)
 //
 // Car data never crosses cars: every per-car doc lives under its vehicle folder and every API takes a vid.
 
 export const CAR_DOCS = ['learning', 'health', 'fillups', 'maintenance', 'codes', 'experiments', 'routebests', 'coach', 'logsettings', 'goals', 'changelog'];
-export const ROAD_DOCS = ['hills', 'stops', 'routes'];
+export const ROAD_DOCS = ['hills', 'stops', 'routes', 'prices'];
 // How two copies of a document are merged when both sides changed.
 const MERGE = {
   vehicle: 'lww', learning: 'lww', health: 'items', fillups: 'items', maintenance: 'items', codes: 'items',
-  experiments: 'items', routebests: 'items', coach: 'lww', logsettings: 'items', goals: 'items', changelog: 'items', hills: 'cells', stops: 'cells', routes: 'items',
+  experiments: 'items', routebests: 'items', coach: 'lww', logsettings: 'items', goals: 'items', changelog: 'items', hills: 'cells', stops: 'cells', routes: 'items', prices: 'lww',
 };
 
 export const now = () => Date.now();

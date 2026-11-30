@@ -13,8 +13,9 @@ import { createSimLink } from '../core/sim.js';
 import { createCoach, normalizeProfile, validProfile, memoryStore } from '../core/coach.js';
 import { parseLog, replaySteps } from '../core/replay.js';
 import { webConnect, pickSerial, pickBle, webKind } from './weblink.js';
-import { store, connectDrive, syncNow, isConnected, importVehicleFile, repairOldLogs } from '../lab/store-glue.js';
-import { gearSpeeds, GENERIC, parseText, makeSession, setGarage } from '../core/analysis.js';
+import { store, connectDrive, syncNow, isConnected, importVehicleFile, repairOldLogs, loadPrices, savePrices } from '../lab/store-glue.js';
+import { gearSpeeds, GENERIC, parseText, makeSession, setGarage, setPrices } from '../core/analysis.js';
+import { blendPrice, ethFromEcu } from '../core/fuelcalc.js';
 import { rememberIdentity } from '../core/store.js';
 import { describeDtc } from '../core/dtc.js';
 import { routeTrace, routeId } from '../core/features.js';
@@ -35,17 +36,18 @@ document.querySelector('nav.bar').addEventListener('click', e => { const b = e.t
 const RPMMAX = 5000;
 
 /* ================= CARS & PROFILES (per car, synced with the computer) ================= */
-let CARS = [], CURVID = LS.get('vid', null), PROF = normalizeProfile({ type: 'obd-coach-profile', v: 1, kmh1000: [7, 12.8, 20.3, 27.6, 33.2] });
+let CARS = [], PRICES = {}, CURVID = LS.get('vid', null), PROF = normalizeProfile({ type: 'obd-coach-profile', v: 1, kmh1000: [7, 12.8, 20.3, 27.6, 33.2] });
 async function loadCars() {
   const vs = await store.vehicles(); CARS = [];
+  try { PRICES = await loadPrices(); } catch { PRICES = {}; } setPrices(PRICES); renderPrices();
   const G = {};
   for (const v of vs) {
     const full = { ...JSON.parse(JSON.stringify(GENERIC)), ...v }; G[v.id] = full;
     const kmh1000 = gearSpeeds(full) || v.kmh1000 || [];
     const coach = await store.getDoc(v.id, 'coach'), learning = await store.getDoc(v.id, 'learning');
     const exps = (await store.items(v.id, 'experiments')).filter(e => !e.done);
-    const fu = (await store.items(v.id, 'fillups')).filter(x => x.price > 0).sort((a, b) => b.at - a.at)[0];
-    CARS.push({ exps, price: fu?.price || 0, id: v.id, name: v.name, gearsLearned: !!v.gearsLearned, identity: v.identity || { vins: [], fingerprints: [] }, kmh1000, cc: v.cc, ve: v.ve, coach: coach && validProfile({ ...coach, kmh1000: coach.kmh1000 || kmh1000 }) ? { ...coach, kmh1000: coach.kmh1000 || kmh1000 } : null, learning: learning || {} });
+    const bp = blendPrice(PRICES, v.eth ?? 0);
+    CARS.push({ exps, prices: PRICES, price: isFinite(bp) ? bp : 0, cal: v.cal > 0 ? v.cal : 1, eth: v.eth ?? 0, id: v.id, name: v.name, gearsLearned: !!v.gearsLearned, identity: v.identity || { vins: [], fingerprints: [] }, kmh1000, cc: v.cc, ve: v.ve, coach: coach && validProfile({ ...coach, kmh1000: coach.kmh1000 || kmh1000 }) ? { ...coach, kmh1000: coach.kmh1000 || kmh1000 } : null, learning: learning || {} });
   }
   setGarage(G);
   if (!CARS.find(c => c.id === CURVID)) CURVID = CARS[0]?.id || null;
@@ -61,7 +63,7 @@ function profileOf(vid) {
 function experimentFor(c) { const e = c.exps?.[0]; if (!e) return null; const v = variantFor(e, (e.runs || []).length + (LS.get('expTick.' + e.id, 0))); return { id: e.id, variant: v.name, floor: v.floor }; }
 function withVariant(c) { const x = experimentFor(c); if (!x || !c.coach && !c.kmh1000) return c.coach; const base = c.coach || { type: 'obd-coach-profile', v: 1, kmh1000: c.kmh1000 }; return { ...base, floor: { ...(base.floor || {}), ...x.floor }, experiment: x }; }
 const sessionConfig = () => ({
-  vehicles: CARS.map(c => ({ id: c.id, name: c.name, gearsLearned: c.gearsLearned, identity: c.identity, kmh1000: c.kmh1000, cc: c.cc, ve: c.ve, price: c.price, coach: withVariant(c) })),
+  vehicles: CARS.map(c => ({ id: c.id, name: c.name, gearsLearned: c.gearsLearned, identity: c.identity, kmh1000: c.kmh1000, cc: c.cc, ve: c.ve, cal: c.cal, eth: c.eth, prices: c.prices, price: c.price, coach: withVariant(c) })),
   learned: Object.fromEntries(CARS.map(c => [c.id, c.learning || {}])),
   settings: { listen: !!SET.listen, listenCal: LS.get('listen', null), gps: SET.gps, hillHints: !!SET.hillHints, preferred: CURVID },
 });
@@ -328,7 +330,7 @@ async function saveTrip(vid, file, text, info) {
   // remember the ECU's manifold-pressure factor for this car (used to correct drives recorded before it was read)
   if (info.mapScale > 1) { const v = await store.vehicle(vid); if (v && Math.abs((v.mapScale || 0) - info.mapScale) > 0.01) { v.mapScale = info.mapScale; await store.saveVehicle(v); } }
   const P = parseText(text), S = makeSession(file.replace(/\.csv$/, ''), P.format, P.sigs, { vid });
-  if (!info.sum && info.summary) { const car = CARS.find(c => c.id === vid); info.sum = summarize(info.summary, S.duration / 60, { lug: PROF.lug?.rpm, ect: PROF.ect, price: car?.price || 0 }); }
+  if (!info.sum && info.summary) { const car = CARS.find(c => c.id === vid); info.sum = summarize(info.summary, S.duration / 60, { lug: PROF.lug?.rpm, ect: PROF.ect, price: carPrice(car, info.summary) }); }
   await store.addLog(vid, file, text, { start: info.start, durationMin: S.duration / 60, km: info.km, kml: info.L > 0.01 ? info.km / info.L : null, source: 'phone', remoteId: info.remoteId, score: info.sum?.score ?? null, cost: info.sum?.cost ?? null, sum: info.sum || null, summary: info.summary || null });
   const car = CARS.find(c => c.id === vid), x = car && experimentFor(car);
   if (x) {
@@ -355,7 +357,23 @@ async function importNativeTrips() {
   }
   return out;
 }
-async function syncSafe() { if (!isConnected()) { try { await connectDrive(false); } catch { return; } } try { await syncNow(); } catch (e) { console.warn(e); } }
+// ---- fuel prices (shared with the computer through Drive) ----
+// R$/L for a drive: the blend the ECU reported on it (T.ethSum/ethN), else the car's usual fuel
+function carPrice(car, T) { if (!car) return 0; const eth = T?.ethN ? ethFromEcu(T.ethSum / T.ethN) : car.eth; const p = blendPrice(car.prices || PRICES, eth); return isFinite(p) ? p : (car.price || 0); }
+function renderPrices() {
+  const v = k => PRICES?.[k]?.price > 0 ? (+PRICES[k].price).toFixed(2) : '', w = k => PRICES?.[k] ? `${PRICES[k].src === 'fill-up' ? 'fill-up' : 'typed'} ${new Date(PRICES[k].at).toLocaleDateString('pt-BR')}` : 'not set';
+  if (document.activeElement !== $('#prG')) $('#prG').value = v('gasolina');
+  if (document.activeElement !== $('#prE')) $('#prE').value = v('etanol');
+  $('#prInfo').textContent = `Gasolina: ${w('gasolina')} · Etanol: ${w('etanol')}`;
+}
+$('#btnPrices').onclick = async () => {
+  const num = x => { const t = String(x || '').trim().replace(',', '.'); return t === '' ? 0 : +t; }, g = num($('#prG').value), e = num($('#prE').value);
+  if (!isFinite(g) || !isFinite(e) || g < 0 || e < 0 || g > 50 || e > 50) { toast('Type the prices in R$ per litre, e.g. 6.29'); return; }
+  const ch = {}; if (g !== (+PRICES?.gasolina?.price || 0)) ch.gasolina = g; if (e !== (+PRICES?.etanol?.price || 0)) ch.etanol = e;
+  if (!Object.keys(ch).length) { toast('Prices unchanged.'); return; }
+  await savePrices(ch); await loadCars(); await pushConfig(); toast('Fuel prices saved.'); if (isConnected()) syncSafe();
+};
+async function syncSafe() { if (!isConnected()) { try { await connectDrive(false); } catch { return; } } try { await syncNow(); await loadCars(); await pushConfig(); } catch (e) { console.warn(e); } }   // reload: prices or calibration may have changed on the computer
 
 /* ================= SUMMARY ================= */
 let SUMT = null;
@@ -368,11 +386,11 @@ $('#sumNameOk').onclick = async () => {
 async function openSummary(T, mins, ctx = {}) {
   SUMT = { T, ctx };
   if (!T) { renderHome(); show('home'); return; }
-  const car = CARS.find(c => c.id === ctx.vid), S = ctx.sum || summarize(T, mins, { lug: PROF.lug?.rpm, ect: PROF.ect, price: car?.price || 0 });
+  const car = CARS.find(c => c.id === ctx.vid), S = ctx.sum || summarize(T, mins, { lug: PROF.lug?.rpm, ect: PROF.ect, price: carPrice(car, T) });
   $('#sumWhen').textContent = [new Date(T.start || Date.now()).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }), `${fmt(mins, 0)} min`, car?.name || T.vehicle].filter(Boolean).join(' · ');
   $('#sumReplay').hidden = !ctx.replay; if (ctx.replay) $('#sumReplay').textContent = `Replay of ${ctx.replay}: what the coach would have shown on that drive.`;
   const sc = $('#sumScore'); sc.textContent = S.score ?? '–'; sc.className = scoreCls(S.score);
-  $('#sumStats').innerHTML = [[fmt(S.km, 1), 'km'], [fmt(S.kml, 1), 'km/L'], [isFinite(S.cost) ? 'R$ ' + S.cost.toFixed(2) : '–', isFinite(S.cost) ? 'fuel cost' : 'cost (add a fill-up price)'], [T.maxEct > -99 ? fmt(T.maxEct, 0) + ' °C' : '–', 'max coolant']].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
+  $('#sumStats').innerHTML = [[fmt(S.km, 1), 'km'], [fmt(S.kml, 1), 'km/L'], [isFinite(S.cost) ? 'R$ ' + S.cost.toFixed(2) : '–', isFinite(S.cost) ? 'fuel cost' : 'cost (add fuel prices in Settings)'], [T.maxEct > -99 ? fmt(T.maxEct, 0) + ' °C' : '–', 'max coolant']].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
   // compared with this car's usual drives
   let vs = '';
   if (car && isFinite(S.kml)) { const L = (await store.logs(car.id)).filter(m => isFinite(m.kml) && m.km > 1 && m.name !== ctx.file); if (L.length >= 2) { const avg = L.reduce((a, m) => a + m.kml * m.km, 0) / L.reduce((a, m) => a + m.km, 0), d = (S.kml / avg - 1) * 100; vs = `${Math.abs(d) < 2 ? 'About the same as' : d > 0 ? `${fmt(d, 0)}% better than` : `${fmt(-d, 0)}% worse than`} your average for this car (${fmt(avg, 1)} km/L over ${L.length} drives).`; } }

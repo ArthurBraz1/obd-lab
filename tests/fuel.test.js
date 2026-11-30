@@ -4,7 +4,8 @@ import { fillupStats } from '../src/core/learning.js';
 import * as A from '../src/core/analysis.js';
 import { createSession, pumpJs } from '../src/core/session.js';
 import { createSimLink } from '../src/core/sim.js';
-import { memoryStore } from '../src/core/coach.js';
+import { memoryStore, createCoach, normalizeProfile } from '../src/core/coach.js';
+import { summaryFromLog } from '../src/core/replay.js';
 
 describe('fuel maths', () => {
   it('blends Brazilian pump fuels', () => {
@@ -130,7 +131,8 @@ describe('phone: picks the best fuel source the car offers', () => {
     const link = createSimLink({ kmh1000: car.kmh1000, onMotion: (x, y, z, t) => sess.motion(x, y, z, t), onGps: g => sess.gps(g), ...opt });
     const p = pumpJs(sess.drive('demo'), link, { onYield: () => sess.setNow(performance.now()), onError: () => {} });
     await new Promise(r => setTimeout(r, ms)); p.stop();
-    return { ev: sess.drainEvents(), head: sess.drainCsv().split('\n')[0], trip: sess.tripInfo() };
+    const csv = sess.drainCsv();
+    return { ev: sess.drainEvents(), csv, head: csv.split('\n')[0], trip: sess.tripInfo() };
   };
   it('speed-density car: absolute load in the fast cycle', async () => {
     const r = await run({ noMaf: true });
@@ -138,6 +140,17 @@ describe('phone: picks the best fuel source the car offers', () => {
     expect(r.head).toMatch(/Engine Load\(Absolute\)/);
     expect(r.trip.L).toBeGreaterThan(0);
   }, 12000);
+  it('a drive without a stored summary gets one from its CSV (drives synced from Drive or imported)', async () => {
+    const r = await run({ noMaf: true }, 9000);
+    const coach = createCoach({ profile: normalizeProfile({ type: 'obd-coach-profile', v: 1, kmh1000: car.kmh1000 }), store: memoryStore(), simulatedMotion: true });
+    const g = summaryFromLog(coach, r.csv); let x; while (!(x = g.next()).done);
+    const { T, mins } = x.value;
+    expect(mins).toBeGreaterThan(0.05);
+    expect(T.km).toBeGreaterThan(0.01);
+    expect(T.L).toBeGreaterThan(0);                     // fuel from absolute load, as in the live drive
+    expect(T.L / r.trip.L).toBeGreaterThan(0.5);
+    expect(T.L / r.trip.L).toBeLessThan(2);
+  }, 15000);
   it('ECU fuel rate when offered', async () => {
     const r = await run({ fuelRate: true });
     expect(r.ev.some(e => e.type === 'status' && /fuel from ECU fuel rate/.test(e.text))).toBe(true);

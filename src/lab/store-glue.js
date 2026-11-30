@@ -126,3 +126,27 @@ export async function savePrices(p) {
   if (p.gasEth > 0) doc.gasEth = +p.gasEth;
   await store.putDoc('road', 'prices', doc);
 }
+
+// The km/L, litres and cost kept with each drive (for the lists) are computed once, when the drive is stored.
+// When the fuel estimate improves (FUEL_V), recompute them from the CSV so lists and summaries agree.
+// Needs the analysis garage, prices and fill-ups set. Local drives only (Drive-only ones are done when downloaded).
+export const FUEL_V = 1;   // 1: trims, absolute load, blend from fill-ups instead of the ECU's ethanol %, gasolina E%
+export async function refreshFuelMeta(onProgress) {
+  let n = 0;
+  for (const v of await store.vehicles()) for (const m of await store.logs(v.id)) {
+    if (m.remoteOnly || (m.fuelV || 0) >= FUEL_V) continue;
+    try {
+      const text = await store.local.get(`log:${v.id}:${m.name}`); if (text == null) continue;
+      const P = parseText(text), S = makeSession(m.name.replace(/\.csv$/i, ''), P.format, P.sigs, { vid: v.id, start: m.start || undefined }), F = S.fuel || {};
+      const meta = { fuelV: FUEL_V };
+      if (F.ok && F.L > 0.005) {
+        const km = m.km > 0 ? m.km : F.km, kml = F.kml, L = km / kml;
+        Object.assign(meta, { kml, cost: isFinite(F.cost) ? km / kml * F.price : null });
+        if (m.sum) meta.sum = { ...m.sum, kml, L, cost: isFinite(F.price) ? L * F.price : m.sum.cost };
+        if (m.summary) meta.summary = { ...m.summary, L, idleL: m.summary.idleL };
+      }
+      await store.setLogMeta(v.id, m.name, meta); n++; onProgress?.(n);
+    } catch (e) { console.warn('fuel meta', m.name, e); await store.setLogMeta(v.id, m.name, { fuelV: FUEL_V }); }
+  }
+  return n;
+}

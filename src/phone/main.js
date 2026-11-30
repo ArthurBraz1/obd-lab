@@ -11,11 +11,11 @@ import { summarize } from '../core/summary.js';
 import { createSession, pumpJs } from '../core/session.js';
 import { createSimLink } from '../core/sim.js';
 import { createCoach, normalizeProfile, validProfile, memoryStore } from '../core/coach.js';
-import { parseLog, replaySteps } from '../core/replay.js';
+import { parseLog, replaySteps, summaryFromLog } from '../core/replay.js';
 import { webConnect, pickSerial, pickBle, webKind } from './weblink.js';
-import { store, connectDrive, syncNow, isConnected, importVehicleFile, repairOldLogs, loadPrices, savePrices } from '../lab/store-glue.js';
-import { gearSpeeds, GENERIC, parseText, makeSession, setGarage, setPrices } from '../core/analysis.js';
-import { blendPrice, ethFromEcu, tankBlend } from '../core/fuelcalc.js';
+import { store, connectDrive, syncNow, isConnected, importVehicleFile, repairOldLogs, refreshFuelMeta, loadPrices, savePrices } from '../lab/store-glue.js';
+import { gearSpeeds, GENERIC, parseText, makeSession, setGarage, setPrices, setFillups } from '../core/analysis.js';
+import { blendPrice, ethFromEcu, tankBlend, blend, airFromAbsLoad, airSpeedDensity, litresPerHour } from '../core/fuelcalc.js';
 import { rememberIdentity } from '../core/store.js';
 import { describeDtc } from '../core/dtc.js';
 import { routeTrace, routeId } from '../core/features.js';
@@ -50,6 +50,7 @@ async function loadCars() {
     CARS.push({ exps, prices: PRICES, price: isFinite(bp) ? bp : 0, cal: v.cal > 0 ? v.cal : 1, eth, trustEcuEth: !!v.trustEcuEth, gasEth: PRICES.gasEth || 30, id: v.id, name: v.name, gearsLearned: !!v.gearsLearned, identity: v.identity || { vins: [], fingerprints: [] }, kmh1000, cc: v.cc, ve: v.ve, coach: coach && validProfile({ ...coach, kmh1000: coach.kmh1000 || kmh1000 }) ? { ...coach, kmh1000: coach.kmh1000 || kmh1000 } : null, learning: learning || {} });
   }
   setGarage(G);
+  { const F = {}; for (const c of CARS) F[c.id] = await store.items(c.id, 'fillups'); setFillups(F); }
   if (!CARS.find(c => c.id === CURVID)) CURVID = CARS[0]?.id || null;
   PROF = profileOf(CURVID);
 }
@@ -359,7 +360,7 @@ async function importNativeTrips() {
 }
 // ---- fuel prices (shared with the computer through Drive) ----
 // R$/L for a drive: the blend the ECU reported on it (T.ethSum/ethN), else the car's usual fuel
-function carPrice(car, T) { if (!car) return 0; const eth = car.trustEcuEth && T?.ethN ? ethFromEcu(T.ethSum / T.ethN, car.gasEth) : car.eth; const p = blendPrice(car.prices || PRICES, eth); return isFinite(p) ? p : (car.price || 0); }
+function carPrice(car, T) { const eth = car ? (car.trustEcuEth && T?.ethN ? ethFromEcu(T.ethSum / T.ethN, car.gasEth) : car.eth) : 0; const p = blendPrice(car?.prices || PRICES, eth); return isFinite(p) ? p : (car?.price || 0); }
 function renderPrices() {
   const v = k => PRICES?.[k]?.price > 0 ? (+PRICES[k].price).toFixed(2) : '', w = k => PRICES?.[k] ? `${PRICES[k].src === 'fill-up' ? 'fill-up' : 'typed'} ${new Date(PRICES[k].at).toLocaleDateString('pt-BR')}` : 'not set';
   if (document.activeElement !== $('#prG')) $('#prG').value = v('gasolina');
@@ -385,10 +386,34 @@ $('#sumNameOk').onclick = async () => {
   const v = await store.vehicle(vid); if (v) { v.name = name; await store.saveVehicle(v); }
   LS.set('nameCar', null); $('#sumName').hidden = true; await loadCars(); renderCarSel(); toast('Saved: ' + name); if (isConnected()) syncSafe();
 };
+// Tap on a drive in the list. Drives recorded on this phone carry their summary; the others (synced from Drive, imported
+// on the computer, or recorded before a reinstall) get one built from their CSV the first time, then kept with the drive.
+async function openDrive(r, btn) {
+  try {
+    if (r.summary) { await openSummary(r.summary, r.durationMin || 0, { vid: r.vid, file: r.name, sum: r.sum }); return; }
+    if (btn) { btn.disabled = true; btn.style.opacity = 0.6; }
+    toast(r.remoteOnly ? 'Downloading this drive from Google Drive…' : 'Preparing the summary…');
+    let text = null;
+    try { text = await store.logText(r.vid, r.name); } catch (e) { console.warn(e); }
+    if (text == null) { toast(r.remoteOnly ? 'This drive is only in Google Drive. Connect to the internet (and Google Drive in Settings) to open it.' : 'This drive’s file is missing on this phone.'); return; }
+    const car = CARS.find(c => c.id === r.vid), coach = createCoach({ profile: profileOf(r.vid), store: memoryStore(), simulatedMotion: true });
+    const g = summaryFromLog(coach, text); let x;
+    while (!(x = g.next()).done) await new Promise(res => setTimeout(res, 0));
+    const { T, mins } = x.value;
+    // litres from the full log analysis (same figure as the computer and the drive list); the replay gives the coaching
+    try { const P = parseText(text), F = makeSession(r.name.replace(/\.csv$/i, ''), P.format, P.sigs, { vid: r.vid, start: T.start }).fuel; if (F?.ok && F.kml > 0 && T.km > 0) T.L = T.km / F.kml; } catch (e) { console.warn(e); }
+    const sum = summarize(T, mins, { lug: coach.profile.lug?.rpm, ect: coach.profile.ect, price: carPrice(car, T) });
+    await store.setLogMeta(r.vid, r.name, { summary: T, sum, durationMin: mins, km: T.km, kml: T.L > 0.01 ? T.km / T.L : null, score: sum.score ?? null, cost: sum.cost ?? null, start: r.start || T.start, fuelV: 1 });
+    await openSummary(T, mins, { vid: r.vid, file: r.name, sum });
+    renderTrips();
+  } catch (e) { console.warn(e); toast('Could not open this drive: ' + (e?.message || e)); }
+  finally { if (btn) { btn.disabled = false; btn.style.opacity = ''; } }
+}
 async function openSummary(T, mins, ctx = {}) {
   SUMT = { T, ctx };
   if (!T) { renderHome(); show('home'); return; }
-  const car = CARS.find(c => c.id === ctx.vid), S = ctx.sum || summarize(T, mins, { lug: PROF.lug?.rpm, ect: PROF.ect, price: carPrice(car, T) });
+  const car = CARS.find(c => c.id === ctx.vid), price = carPrice(car, T), S = ctx.sum ? { ...ctx.sum } : summarize(T, mins, { lug: PROF.lug?.rpm, ect: PROF.ect, price });
+  if (!(S.cost > 0) && price > 0 && S.L > 0) S.cost = S.L * price;   // saved before prices were set: cost at today's price
   $('#sumWhen').textContent = [new Date(T.start || Date.now()).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }), `${fmt(mins, 0)} min`, car?.name || T.vehicle].filter(Boolean).join(' · ');
   $('#sumReplay').hidden = !ctx.replay; if (ctx.replay) $('#sumReplay').textContent = `Replay of ${ctx.replay}: what the coach would have shown on that drive.`;
   const sc = $('#sumScore'); sc.textContent = S.score ?? '–'; sc.className = scoreCls(S.score);
@@ -409,9 +434,15 @@ async function routeMap(ctx) {
   const box = $('#sumMap'); box.hidden = true;
   let text = ctx.text; if (!text && ctx.vid && ctx.file) { try { text = await store.logText(ctx.vid, ctx.file); } catch {} }
   if (!text) return;
-  const lines = text.trim().split('\n'), h = lines[0].split(','), ia = h.indexOf('Latitude'), io = h.indexOf('Longitude'), is = h.indexOf('Speed (OBD)(km/h)'), im = h.indexOf('Mass Air Flow Rate(g/s)');
+  const lines = text.trim().split('\n'), h = lines[0].split(','), colOf = re => h.findIndex(x => re.test(x.trim()));
+  const ia = colOf(/^Latitude$/), io = colOf(/^Longitude$/), is = colOf(/^Speed \(OBD\)/), im = colOf(/^Mass Air Flow Rate/), ila = colOf(/^Engine Load\(Absolute\)/), imp = colOf(/^Intake Manifold Pressure\(kPa\)/), iat = colOf(/^Intake Air Temperature/), ir = colOf(/^Engine RPM/), ifr = colOf(/^Engine Fuel Rate/);
   if (ia < 0 || io < 0) return;
-  const P = []; for (let i = 1; i < lines.length; i += 2) { const c = lines[i].split(','), la = +c[ia], lo = +c[io], v = +c[is], m = +c[im]; if (isFinite(la) && isFinite(lo) && la) P.push([lo, la, v > 3 && m > 0 ? v / (m * 3600 / (14.7 * 740)) : NaN]); }
+  // km/L along the route with the same fuel sources as the drive itself (fuel rate > MAF > absolute load > MAP)
+  const car = CARS.find(c => c.id === ctx.vid) || {}, fuel = blend(car.eth || 0, car.gasEth || 30), cc = car.cc || 999, ve = car.ve || 0.8;
+  const eff = c => { const v = +c[is], rpm = +c[ir]; if (!(v > 3)) return NaN; let Lh = ifr >= 0 ? +c[ifr] : NaN;
+    if (!(Lh > 0)) { let air = im >= 0 ? +c[im] : NaN; if (!(air > 0) && ila >= 0 && rpm > 0) air = airFromAbsLoad(+c[ila], rpm, cc); if (!(air > 0) && imp >= 0 && rpm > 0) air = airSpeedDensity(+c[imp], iat >= 0 ? +c[iat] : 35, rpm, cc, ve); Lh = air > 0 ? litresPerHour(air, { fuel }) * (car.cal || 1) : NaN; }
+    return Lh > 0 ? v / Lh : NaN; };
+  const P = []; for (let i = 1; i < lines.length; i += 2) { const c = lines[i].split(','), la = +c[ia], lo = +c[io]; if (isFinite(la) && isFinite(lo) && la) P.push([lo, la, eff(c)]); }
   if (P.length < 10) return;
   const x0 = Math.min(...P.map(p => p[0])), x1 = Math.max(...P.map(p => p[0])), y0 = Math.min(...P.map(p => p[1])), y1 = Math.max(...P.map(p => p[1])), k = Math.cos(((y0 + y1) / 2) * Math.PI / 180);
   const W = 320, sx = (x1 - x0) * k, sy = y1 - y0, sc = (W - 20) / Math.max(sx, sy, 1e-6), H = Math.max(120, sy * sc + 20);
@@ -536,8 +567,8 @@ async function renderTrips() {
   const rows = [];
   for (const c of CARS) for (const m of (await store.logs(c.id)).slice(0, 15)) rows.push({ ...m, car: c.name, vid: c.id });
   rows.sort((a, b) => (b.start || b.addedAt || 0) - (a.start || a.addedAt || 0));
-  $('#trips').innerHTML = rows.length ? rows.slice(0, 25).map((r, i) => `<button class="drv" data-i="${i}"><span class="sc ${scoreCls(r.score)}">${r.score ?? '–'}</span><span><b>${new Date(r.start || r.addedAt).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</b><br><span class="small muted">${esc(r.car)}${r.remoteOnly ? ' · in Drive' : ''}</span></span><span class="num" style="text-align:right">${fmt(r.km, 1)} km<br><span class="small muted">${fmt(r.kml, 1)} km/L${isFinite(r.cost) && r.cost ? ' · R$ ' + r.cost.toFixed(2) : ''}</span></span></button>`).join('') : '<p class="muted">No drives yet. Start one from the Drive tab.</p>';
-  $('#trips').onclick = e => { const b = e.target.closest('.drv'); if (!b) return; const r = rows[+b.dataset.i]; if (r.summary) openSummary(r.summary, r.durationMin || 0, { vid: r.vid, file: r.name, sum: r.sum }); else toast('Open this drive in OBD Lab on the computer for its analysis.'); };
+  $('#trips').innerHTML = rows.length ? rows.slice(0, 25).map((r, i) => `<button class="drv" data-i="${i}"><span class="sc ${scoreCls(r.score)}">${r.score ?? '–'}</span><span><b>${new Date(r.start || r.addedAt).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</b><br><span class="small muted">${esc(r.car)}${r.remoteOnly ? ' · in Drive' : ''}</span></span><span class="num" style="text-align:right">${fmt(r.km, 1)} km<br><span class="small muted">${fmt(r.kml, 1)} km/L${(c => isFinite(c) && c > 0 ? ' · R$ ' + c.toFixed(2) : '')(r.cost > 0 ? r.cost : r.km > 0 && r.kml > 0 ? r.km / r.kml * carPrice(CARS.find(c => c.id === r.vid), r.summary) : NaN)}</span></span></button>`).join('') : '<p class="muted">No drives yet. Start one from the Drive tab.</p>';
+  $('#trips').onclick = e => { const b = e.target.closest('.drv'); if (!b || b.disabled) return; openDrive(rows[+b.dataset.i], b); };
   // thermostat alert from the most recent drive's summary
   const last = rows.find(r => r.sum);
   const cc = $('#coldCard'); cc.hidden = !(last?.sum?.coldStreak >= 3);
@@ -671,6 +702,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
     await importNativeTrips();
   }
   // drives recorded before a fix (e.g. manifold pressure in scaled units): corrected once, Drive copies replaced at the sync below
+  try { if (await refreshFuelMeta()) renderHome(); } catch (e) { console.warn(e); }
   try { const n = await repairOldLogs(); if (n) { toast(`Corrected ${n} earlier drive${n > 1 ? 's' : ''} (readings recorded before the fix).`); renderHome(); } } catch (e) { console.warn(e); }
   if (isConnected()) { syncSafe().then(async () => { await loadCars(); await pushConfig(); renderHome(); }); }
   await adapterUi(); renderHome(); checkUpdate();

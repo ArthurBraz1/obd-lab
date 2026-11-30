@@ -6,7 +6,7 @@ import '@fontsource/barlow/600.css';
 import '@fontsource/barlow/700.css';
 import '@fontsource/barlow-condensed/700.css';
 import * as A from '../core/analysis.js';
-import { store, loadGarage, saveVehicleSoon, importVehicleFile, repairOldLogs, saveLog, saveLogSettings, logSettings, guessCar, logStart, connectDrive, syncNow, isConnected, isSyncing, loadPrices, savePrices } from './store-glue.js';
+import { store, loadGarage, saveVehicleSoon, importVehicleFile, repairOldLogs, refreshFuelMeta, saveLog, saveLogSettings, logSettings, guessCar, logStart, connectDrive, syncNow, isConnected, isSyncing, loadPrices, savePrices } from './store-glue.js';
 import { blendPrice } from '../core/fuelcalc.js';
 import { mountExtras, renderExtras, EXTRA_TABS } from './extras.js';
 import { captureGraphs, buildPdf } from './graphpack.js';
@@ -542,7 +542,7 @@ mountExtras({$, $$, toast, save, esc, fmt, A, store, getGAR:()=>GAR, getSESS:()=
 
 /* ---------- theme changes & start ---------- */
 const reth=()=>{if(cur)renderCurrentTab()};new MutationObserver(reth).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});matchMedia('(prefers-color-scheme: dark)').addEventListener('change',reth);
-(async()=>{await refreshGarage();await refreshPrices();try{const n=await repairOldLogs();if(n)setTimeout(()=>toast(`Corrected ${n} earlier drive${n>1?'s':''} recorded before a fix; Drive gets the corrected copies at the next sync.`),800)}catch(e){console.warn(e)}
+(async()=>{await refreshGarage();await refreshPrices();try{await refreshFuelMeta()}catch(e){console.warn(e)}try{const n=await repairOldLogs();if(n)setTimeout(()=>toast(`Corrected ${n} earlier drive${n>1?'s':''} recorded before a fix; Drive gets the corrected copies at the next sync.`),800)}catch(e){console.warn(e)}
  if(!Object.keys(GAR).length){Object.assign(GAR,{demo:{...clone(GENERIC),id:'demo',name:'Sample car (demo data)',gears:[3.5,2.0,1.35,1.0,0.8],final:4.2,tyre:'175/65 R14'}});A.setGarage(GAR);showSetup(true)}
  try{cur=demo();SESS=[cur];syncSess()}catch(e){console.error(e);$('#hHead').textContent='Could not build the sample log: '+e.message}
  renderAll();showTab(location.hash.slice(1)||'overview');

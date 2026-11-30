@@ -13,7 +13,7 @@ import { FeatureEngine } from './features.js';
 import { PIDS, parse01, decode, addSupported, decodeVIN, decodeAsciiInfo, vinInfo, fingerprint, decodeDTCs, decodeReadiness } from './obd.js';
 import { matchVehicle, guessVehicleFromRatios } from './store.js';
 import { summarize } from './summary.js';
-import { blendPrice, ethFromEcu } from './fuelcalc.js';
+import { blendPrice, ethFromEcu, blend } from './fuelcalc.js';
 
 // values the coach reads, by PID (same mapping as the original app)
 const NAME = { '04': 'load', '05': 'ect', '0B': 'map', '0C': 'rpm', '0D': 'spd', '0F': 'iat', '10': 'maf', '11': 'tps', '42': 'vbat', '45': 'tps',
@@ -41,7 +41,10 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
   const coachProfileOf = v => {
     const known = v?.kmh1000?.length ? v.kmh1000 : (v && learnedK[v.id]) || [];
     const p = v?.coach && validProfile(v.coach) ? v.coach : { type: 'obd-coach-profile', v: 1, kmh1000: known, ...(v?.coach || {}), ...(v?.coach?.kmh1000?.length ? {} : { kmh1000: known }) };
-    if (v) { p.vehicle = v.name; if (!p.cc && v.cc) p.cc = v.cc; if (!p.ve && v.ve) p.ve = v.ve; p.cal = v.cal > 0 ? v.cal : 1; }
+    if (v) { p.vehicle = v.name; if (!p.cc && v.cc) p.cc = v.cc; if (!p.ve && v.ve) p.ve = v.ve; p.cal = v.cal > 0 ? v.cal : 1;
+      // what's in the tank now (from the fill-ups, else the car's usual fuel); the ECU's ethanol % only if the car is marked reliable
+      p.gasEth = v.gasEth > 0 ? v.gasEth : 30; p.trustEcuEth = !!v.trustEcuEth;
+      if (isFinite(v.eth)) { const b = blend(v.eth, p.gasEth); p.fuel = { afr: +b.afr.toFixed(2), dens: Math.round(b.dens), label: v.eth ? `${v.eth} % etanol` : `Gasolina C (E${p.gasEth})`, eth: v.eth }; } }
     // this car's speedometer/tyre offset, learned while identifying it (gears are detected against the real ratios)
     const sc = v && store?.get ? store.get('gearscale:' + v.id, 1) : 1;
     if (sc !== 1 && p.kmh1000?.length) p.kmh1000 = p.kmh1000.map(k => +(k * sc).toFixed(3));
@@ -341,7 +344,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
       const mins = (clock() - start) / 60000, hk = 'drivehist:' + vid, hist = store?.get ? store.get(hk, []) : [];
       const car = vehicles.find(v => v.id === vid) || {};
       // cost: the shared fuel prices for the blend the ECU reported on this drive (else the car's usual fuel)
-      const T = coach.TRIP, eth = T.ethN ? ethFromEcu(T.ethSum / T.ethN) : (car.eth ?? 0), bp = blendPrice(car.prices, eth);
+      const T = coach.TRIP, eth = car.trustEcuEth && T.ethN ? ethFromEcu(T.ethSum / T.ethN, car.gasEth) : (car.eth ?? 0), bp = blendPrice(car.prices, eth);
       info.sum = summarize(T, mins, { lug: coach.profile.lug?.rpm, ect: coach.profile.ect, price: isFinite(bp) ? bp : (car.price || 0), history: hist });
       info.sum.eth = eth;
       if (mins > 3 && store?.set) store.set(hk, [...hist, { at: start, mins, maxEct: coach.TRIP.maxEct }].slice(-12));

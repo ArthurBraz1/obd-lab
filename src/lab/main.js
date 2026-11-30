@@ -179,7 +179,7 @@ function renderFuel(){const F=cur.fuel||{};renderPriceCard();
  if(!F.ok){$('#fuelK').innerHTML='';$('#fuelSrc').textContent='Fuel analysis needs vehicle speed plus a fuel-rate PID, a MAF sensor, or MAP + RPM (+ intake temperature). Add those PIDs in your OBD app.';$('#bandT').innerHTML='';$('#gearT').innerHTML='';window.Plotly?.purge($('#fuelChart'));return}
  const k=[[fmt(F.L,2)+' L','Fuel used'],[fmt(F.km,1)+' km','Distance'],[fmt(F.kml,1)+' km/L','Economy'],[fmt(F.l100,1)+' L/100 km','Consumption'],[fmt(F.idleL,2)+' L','Burned while stopped'],[isFinite(F.cost)?'R$ '+fmt(F.cost,2):'—',isFinite(F.cost)?'Fuel cost (at your price)':'Fuel cost: add your prices above']];
  $('#fuelK').innerHTML=k.map(([v,l])=>`<div class="kpi"><div class="v">${esc(v)}</div><div class="l">${esc(l)}</div></div>`).join('');
- $('#fuelSrc').textContent=`Method: ${F.src}. Confidence: ${F.conf}. Fuel: ${ethText(cur)}${cur.ethSrc==='ecu'?' (set from the ECU reading)':''} (stoichiometric AFR ${fmt(fuelProps(cur.profile).afr,1)}:1).${F.trims?' Fuel trims are counted because the ECU injects them; if your fill-ups disagree, a weak pump or dirty injectors may be the cause, and the fill-up calibration corrects it.':''}${F.cutShare!=null?` Fuel assumed cut during ${fmt(F.cutShare*100,0)} % of deceleration time.`:''}${F.appL!=null?` Torque's own estimate for this log: ${fmt(F.appL,2)} L.`:''}`;
+ $('#fuelSrc').textContent=`Method: ${F.src}. Confidence: ${F.conf}. Fuel: ${ethText(cur)} (stoichiometric AFR ${fmt(fuelProps(cur.profile).afr,1)}:1).${F.trims?' Fuel trims are counted because the ECU injects them; if your fill-ups disagree, a weak pump or dirty injectors may be the cause, and the fill-up calibration corrects it.':''}${F.cutShare!=null?` Fuel assumed cut during ${fmt(F.cutShare*100,0)} % of deceleration time.`:''}${F.appL!=null?` Torque's own estimate for this log: ${fmt(F.appL,2)} L.`:''}`;
  $('#bandT').innerHTML='<thead><tr><th>Speed band</th><th class="n">Time</th><th class="n">Fuel</th><th class="n">km/L</th></tr></thead><tbody>'+F.bands.filter(b=>b.t>0).map(b=>`<tr><td>${b.l}</td><td class="n">${fmt(b.t/F.runT*100,0)} %</td><td class="n">${fmt(b.L/F.L*100,0)} %</td><td class="n">${b.km>0.05&&b.L>0.005?fmt(b.km/b.L,1):'0'}</td></tr>`).join('')+'</tbody>';
  const gi=cur.gearInfo,K=cur.gearKnown;
  $('#gearT').innerHTML=gi?`<thead><tr><th>${K?'Gear':'Ratio cluster'}</th>${K?'<th class="n">Expected km/h per 1000 rpm</th>':''}<th class="n">${K?'Measured':'km/h per 1000 rpm'}</th><th class="n">Time</th><th class="n">Avg rpm</th><th class="n">Avg load</th><th class="n">km/L</th></tr></thead><tbody>`+gi.map(g=>`<tr><td>${K?g.gear+'ª':g.gear===1?'1 (lowest)':g.gear}</td>${K?`<td class="n">${fmt(g.r,1)}</td>`:''}<td class="n">${fmt(K?g.meas:g.r,1)}</td><td class="n">${g.t?fmt(g.t/60,1)+' min':'—'}</td><td class="n">${fmt(g.rpm,0)}</td><td class="n">${isFinite(g.load)?fmt(g.load,0)+' %':'—'}</td><td class="n">${fmt(g.kml,1)}</td></tr>`).join('')+'</tbody>':'';
@@ -205,8 +205,8 @@ addEventListener('hashchange',()=>showTab(location.hash.slice(1)));
 
 /* ---------- loading files ---------- */
 async function loadFiles(files){for(const f of files){try{const txt=await f.text();const r=parseText(txt);if(!r.sigs.length)throw new Error('No numeric columns found.');
- if(!Object.keys(GAR).filter(k=>k!=='demo').length)throw new Error('add your car first (Vehicles tab or Import car profile file)');let S=makeSession(f.name.replace(/\.(csv|txt|tsv)$/i,''),r.format,r.sigs);const gc=guessCar(S,GAR);if(gc&&gc.confident&&gc.vid!==S.vid)S=makeSession(f.name.replace(/\.(csv|txt|tsv)$/i,''),r.format,r.sigs,{vid:gc.vid});if(!(gc&&gc.confident)&&Object.keys(GAR).filter(k=>k!=='demo').length>1)setTimeout(()=>toast(`${f.name}: couldn't tell the car from the gear ratios, so it went to ${GAR[S.vid].name}. Wrong? Change it at the top or in Logs.`),400);S.storeName=f.name;S.created=logStart(f.name,f.lastModified,S.duration);saveLog(S,txt).catch(e=>toast('Could not store '+f.name+': '+e.message));ls.set('obdlab.lastVid',S.vid);SESS=SESS.filter(s=>!s.synthetic);SESS.push(S);cur=S;markDirty(S);SEL=[];RANGE=null;stSel=null;
- const known=Object.values(S.map).filter(k=>!k.startsWith('x_')).length;toast(S.checks[0]?.t.startsWith('No engine data')?`${f.name}: no engine data, only GPS/phone sensors. Torque wasn't connected to the OBD adapter.`:`Loaded ${f.name}: ${known} of ${r.sigs.length} columns recognised · vehicle: ${vehOf(S).name}${S.ethEcu!=null?` · ECU reports ${fmt(S.ethEcu,0)} % ethanol (not used; set the fuel in Logs)`:''}`)}catch(e){toast('Could not read '+f.name+': '+e.message)}}
+ if(!Object.keys(GAR).filter(k=>k!=='demo').length)throw new Error('add your car first (Vehicles tab or Import car profile file)');let S=makeSession(f.name.replace(/\.(csv|txt|tsv)$/i,''),r.format,r.sigs);const gc=guessCar(S,GAR);if(gc&&gc.confident&&gc.vid!==S.vid)S=makeSession(f.name.replace(/\.(csv|txt|tsv)$/i,''),r.format,r.sigs,{vid:gc.vid});if(!(gc&&gc.confident)&&Object.keys(GAR).filter(k=>k!=='demo').length>1)setTimeout(()=>toast(`${f.name}: couldn't tell the car from the gear ratios, so it went to ${GAR[S.vid].name}. Wrong? Change it at the top or in Logs.`),400);S.storeName=f.name;S.created=logStart(f.name,f.lastModified,S.duration);A.reblend(S);saveLog(S,txt).catch(e=>toast('Could not store '+f.name+': '+e.message));ls.set('obdlab.lastVid',S.vid);SESS=SESS.filter(s=>!s.synthetic);SESS.push(S);cur=S;markDirty(S);SEL=[];RANGE=null;stSel=null;
+ const known=Object.values(S.map).filter(k=>!k.startsWith('x_')).length;toast(S.checks[0]?.t.startsWith('No engine data')?`${f.name}: no engine data, only GPS/phone sensors. Torque wasn't connected to the OBD adapter.`:`Loaded ${f.name}: ${known} of ${r.sigs.length} columns recognised · vehicle: ${vehOf(S).name}${S.ethEcu!=null?` · fuel: ${ethLabel(S.eth)}`:''}`)}catch(e){toast('Could not read '+f.name+': '+e.message)}}
  renderAll();if(TAB!=='overview')location.hash='overview'}
 $('#file').onchange=e=>{loadFiles([...e.target.files]);e.target.value=''};
 let dragN=0;addEventListener('dragenter',e=>{if(e.dataTransfer?.types?.includes('Files')){dragN++;$('#drop').classList.add('on')}});
@@ -222,17 +222,17 @@ $('#picker').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const k=
 ['#xS','#yS','#cS','#xyF','#xyM'].forEach(s=>$(s).onchange=drawXY);
 $('#xyPresets').onclick=e=>{const b=e.target.closest('[data-xy]');if(!b)return;if(b.dataset.na){toast(b.dataset.na);return}applyXY(b.dataset.xy)};
 $('#stF').onchange=renderStats;$('#stCmp').onchange=renderStats;$('#stTable').onclick=e=>{const r=e.target.closest('tr[data-k]');if(!r)return;stSel=r.dataset.k;$$('#stTable tr.sel').forEach(x=>x.classList.remove('sel'));r.classList.add('sel');drawHist()};
-const rebuildVeh=vid=>{SESS.forEach(s=>{if(s.vid===vid)rebuild(s)});renderHero();renderChecks()};
-const setVehForLog=vid=>{if(!GAR[vid])return;cur.vid=vid;if(cur.ethSrc!=='ecu'&&cur.ethSrc!=='user')cur.eth=GAR[vid].eth??cur.eth;ls.set('obdlab.lastVid',vid);rebuild(cur);markDirty(cur);SEL=[];renderAll()};
+const rebuildVeh=vid=>{SESS.forEach(s=>{if(s.vid===vid){A.chooseBlend(s);rebuild(s)}});renderHero();renderChecks()};
+const setVehForLog=vid=>{if(!GAR[vid])return;cur.vid=vid;A.chooseBlend(cur);ls.set('obdlab.lastVid',vid);rebuild(cur);markDirty(cur);SEL=[];renderAll()};
 $('#vehSel').onchange=e=>setVehForLog(e.target.value);$('#lVeh').onchange=e=>setVehForLog(e.target.value);
-$('#pEth').oninput=e=>$('#pEthL').textContent=ethLabel(+e.target.value);$('#useEcuEth').onclick=()=>{if(cur.ethEcu==null)return;cur.eth=ecuEthSlider(cur.ethEcu);cur.ethSrc='ecu';rebuild(cur);markDirty(cur);renderAll()};
+$('#pEth').oninput=e=>$('#pEthL').textContent=ethLabel(+e.target.value);$('#useEcuEth').onclick=()=>{if(cur.ethEcu==null)return;cur.eth=ecuEthSlider(cur.ethEcu);cur.ethSrc='user';rebuild(cur);markDirty(cur);renderAll()};
 $('#pEth').onchange=e=>{cur.eth=+e.target.value;cur.ethSrc='user';rebuild(cur);markDirty(cur);renderAll()};
 /* garage editor */
 let EDV=null;
 const FIELDS=[['Identity',[['name','Name','text',1],['make','Make','text'],['model','Model / version','text'],['year','Year','text'],['match','Auto-select when the file name contains (comma-separated words)','text',1]]],
  ['Engine',[['engine','Engine','text',1],['cc','Displacement (cm³)','num'],['cyl','Cylinders','num'],['ve','Volumetric efficiency (MAP-based fuel estimate)','num'],['specs','Power, torque and other specs','area',1]]],
  ['Transmission & tyres',[['gears','Gear ratios, 1st → top (comma-separated)','list',1],['final','Final drive ratio','num'],['tyre','Tyre size, e.g. 185/70 R14','text']]],
- ['Fuel & economy',[['ref.cg','Inmetro city, gasoline (km/L)','num'],['ref.hg','Inmetro highway, gasoline','num'],['ref.ce','Inmetro city, ethanol','num'],['ref.he','Inmetro highway, ethanol','num'],['tank','Tank (L)','num'],['realKml','Real km/L at last fill-up','num'],['odo','Odometer (km)','num'],['eth','Usual fuel','eth',1]]],
+ ['Fuel & economy',[['ref.cg','Inmetro city, gasoline (km/L)','num'],['ref.hg','Inmetro highway, gasoline','num'],['ref.ce','Inmetro city, ethanol','num'],['ref.he','Inmetro highway, ethanol','num'],['tank','Tank (L)','num'],['realKml','Real km/L at last fill-up','num'],['odo','Odometer (km)','num'],['eth','Usual fuel (used when there are no fill-ups)','eth',1],['trustEcuEth','This car’s ECU reports its ethanol % reliably (PID 52)','bool',1]]],
  ['Notes & symptoms (sent to Claude)',[['notes','','area',1]]]];
 const getF=(v,f)=>f.includes('.')?(v[f.split('.')[0]]||{})[f.split('.')[1]]:v[f];
 const setF=(v,f,x)=>{if(f.includes('.')){const[a,b]=f.split('.');v[a]=v[a]||{};v[a][b]=x}else v[f]=x};
@@ -241,6 +241,7 @@ function renderGarage(){if(!EDV||!GAR[EDV])EDV=cur?.vid||vlist()[0].id;const cou
  const v=GAR[EDV],gs=gearSpeeds(v);
  const fld=([f,l,t,w])=>{const val=getF(v,f);const lab=l?`<span>${esc(l)}</span>`:'';
   if(t==='area')return`<label class="f w">${lab}<textarea data-f="${f}" data-t="text">${esc(val??'')}</textarea></label>`;
+  if(t==='bool')return`<label class="f w" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" data-f="${f}" data-t="bool" ${val?'checked':''} style="width:18px;height:18px;padding:0"><span>${esc(l)}</span></label>`;
   if(t==='eth')return`<label class="f w"><span>${esc(l)}: <b data-ethl>${esc(ethLabel(val||0))}</b></span><input type="range" min="0" max="100" step="5" data-f="${f}" data-t="eth" value="${+val||0}" style="padding:0"></label>`;
   const shown=t==='list'?(Array.isArray(val)?val.join(', '):''):(val??'');
   return`<label class="f${w?' w':''}">${lab}<input data-f="${f}" data-t="${t}" ${t==='num'?'type="number" step="any"':'type="text"'} value="${esc(shown)}"></label>`};
@@ -253,7 +254,7 @@ $('#garList').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;EDV=
 $('#vNew').onclick=()=>{const id='v'+uid();GAR[id]={...clone(GENERIC),id,name:'New vehicle'};persistVeh(GAR[id]);EDV=id;renderGarage();$('#vEd input')?.focus();toast('Vehicle created. Fill in what you know; everything is optional.')};
 $('#vRestore').onclick=()=>{let n=0;for(const k in BUILTIN)if(!GAR[k]){GAR[k]={...clone(BUILTIN[k])};persistVeh(GAR[k]);n++}toast(n?`Restored ${n} built-in profile${n>1?'s':''}.`:'All built-in profiles are already in the garage.');renderGarage();renderHeader()};
 $('#vEd').onchange=e=>{const v=GAR[EDV];const t=e.target;if(!v)return;
- if(t.dataset.f){const ty=t.dataset.t,raw=t.value;let x=raw;if(ty==='num')x=raw===''?null:+raw;if(ty==='list')x=raw.split(/[,;\s]+/).map(Number).filter(y=>isFinite(y)&&y>0);if(ty==='eth')x=+raw;if(t.dataset.f==='ve'&&x!=null)x=clamp(x,0.4,1.2);if(t.dataset.f==='name'&&!String(x).trim())x='Unnamed vehicle';setF(v,t.dataset.f,x)}
+ if(t.dataset.f){const ty=t.dataset.t,raw=t.value;let x=raw;if(ty==='num')x=raw===''?null:+raw;if(ty==='list')x=raw.split(/[,;\s]+/).map(Number).filter(y=>isFinite(y)&&y>0);if(ty==='eth')x=+raw;if(ty==='bool')x=t.checked;if(t.dataset.f==='ve'&&x!=null)x=clamp(x,0.4,1.2);if(t.dataset.f==='name'&&!String(x).trim())x='Unnamed vehicle';setF(v,t.dataset.f,x)}
  else if(t.dataset.r){v.ranges=v.ranges||{};const k=t.dataset.r,o=(v.ranges[k]||[null,null]).slice();o[+t.dataset.i]=t.value===''?null:+t.value;if(o[0]==null&&o[1]==null)delete v.ranges[k];else v.ranges[k]=o}else return;
  persistVeh(v);rebuildVeh(v.id);renderHeader();if(t.dataset.f!=='notes'&&t.dataset.t!=='text')renderGarage();else $$('#garList .veh b').forEach(b=>{if(b.parentElement.dataset.v===v.id)b.textContent=v.name})};
 $('#vEd').oninput=e=>{const t=e.target;if(t.dataset.t==='eth'){const l=$('#vEd [data-ethl]');if(l)l.textContent=ethLabel(+t.value)}};
@@ -375,7 +376,8 @@ async function listCloud(){const el=$('#cloudList');const vids=Object.keys(GAR).
    return`<div class="chk" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between"><div><b>${esc(m.name)}</b><div class="note">${isNaN(d)?'':d.toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}${m.km?' · '+fmt(m.km,1)+' km':''}${m.kml?' · '+fmt(m.kml,1)+' km/L':''}${m.remoteOnly?' · in Drive':''}</div></div><div class="row"><button class="btn" data-c="open" data-v="${esc(vid)}" data-n="${esc(m.name)}">Open</button><button class="btn" data-c="dl" data-v="${esc(vid)}" data-n="${esc(m.name)}">Download</button>${others.length?`<select data-c="move" data-v="${esc(vid)}" data-n="${esc(m.name)}" aria-label="Move to another car"><option value="">Move to…</option>${others.map(o=>`<option value="${esc(o)}">${esc(GAR[o].name)}</option>`).join('')}</select>`:''}</div></div>`}).join('')||'<p class="note">None yet.</p>'))}
  el.innerHTML=parts.join('')}
 async function openStoredLog(vid,name,quiet){const txt=await store.logText(vid,name);if(txt==null)throw new Error('not available offline');const P=parseText(txt);const st=(await logSettings(vid))[name]||{};
- const S=makeSession(name.replace(/\.(csv|txt|tsv)$/i,''),P.format,P.sigs,{vid,eth:st.eth,ethSrc:st.ethSrc,map:st.map});S.storeName=name;S.chat=st.chat||[];{const m=(await store.logs(vid)).find(m=>m.name===name);S.created=m?.start||logStart(name,m?.addedAt,S.duration)}
+ const m=(await store.logs(vid)).find(m=>m.name===name),start=m?.start||logStart(name,m?.addedAt,0);
+ const S=makeSession(name.replace(/\.(csv|txt|tsv)$/i,''),P.format,P.sigs,{vid,eth:st.eth,ethSrc:st.ethSrc,map:st.map,start});S.storeName=name;S.chat=st.chat||[];{S.created=m?.start||logStart(name,m?.addedAt,S.duration)}
  SESS=SESS.filter(s=>!s.synthetic&&!(s.vid===vid&&s.storeName===name));SESS.push(S);cur=S;syncSess();if(!quiet){SEL=[];RANGE=null;renderAll()}return S}
 $('#saveCloud').onclick=()=>saveCloud();
 $('#graphsPdf').onclick=async()=>{const b=$('#graphsPdf');b.disabled=true;try{const r=await graphPdf($('#askIn').value.trim(),b);toast(`Saved ${r.name}: ${r.count} graphs.`)}catch(e){toast('Could not prepare the graphs: '+(e?.message||e))}b.disabled=false;b.textContent='Download every graph (PDF)'};$('#refreshCloud').onclick=listCloud;
@@ -505,18 +507,20 @@ $('#coMin').onchange=e=>{const V=vehOf(cur);V.coachMinRpm=clamp(+e.target.value|
 
 /* ---------- garage <-> store, setup, Drive button ---------- */
 /* ---------- fuel prices (both cars; newest of the typed price and the last fill-up wins) ---------- */
-async function refreshPrices(){try{A.setPrices(await loadPrices())}catch(e){console.warn('prices',e)}}
+async function refreshPrices(){try{A.setPrices(await loadPrices());const F={};for(const vid of Object.keys(GAR))if(vid!=='demo')F[vid]=await store.items(vid,'fillups');A.setFillups(F)}catch(e){console.warn('prices',e)}}
 function renderPriceCard(){const el=$('#priceCard');if(!el||!cur)return;const P=A.getPrices()||{},bp=blendPrice(P,cur.profile?.eth);
  const v=k=>P[k]?.price>0?(+P[k].price).toFixed(2):'',src=k=>P[k]?`${P[k].src==='fill-up'?'from your fill-up':'typed'} ${new Date(P[k].at).toLocaleDateString('pt-BR')}`:'not set';
  el.innerHTML=`<h3 style="margin:0 0 8px">Fuel prices</h3><form class="row" id="priceForm" style="gap:8px;flex-wrap:wrap;align-items:end">
   <label class="f">Gasolina R$/L<input name="g" inputmode="decimal" value="${v('gasolina')}" placeholder="e.g. 6.29" style="width:110px"></label>
   <label class="f">Etanol R$/L<input name="e" inputmode="decimal" value="${v('etanol')}" placeholder="e.g. 4.39" style="width:110px"></label>
+  <label class="f">Ethanol in your gasolina (%)<input name="ge" inputmode="decimal" value="${P.gasEth||30}" style="width:110px"></label>
   <button class="btn pri">Save prices</button></form>
   <p class="note" style="margin:8px 0 0">Used for every cost on both cars, here and on the phone. Gasolina: ${esc(src('gasolina'))} · Etanol: ${esc(src('etanol'))}. A fill-up logged later with its price replaces these. ${isFinite(bp)?`This log's fuel (${esc(ethLabel(cur.profile.eth))}) costs <b>R$ ${fmt(bp,2)}/L</b>.`:cur.profile?.eth>0&&cur.profile.eth<100?'This log is a mix, so it needs both prices.':''}</p>`;
  $('#priceForm').onsubmit=async e=>{e.preventDefault();const d=new FormData(e.target),num=x=>{const t=String(x||'').trim().replace(',','.');return t===''?0:+t};
-  const g=num(d.get('g')),et=num(d.get('e'));if(!isFinite(g)||!isFinite(et)||g<0||et<0||g>50||et>50){toast('Type the prices in R$ per litre, e.g. 6.29');return}
-  const ch={};if(g!==(+P.gasolina?.price||0))ch.gasolina=g;if(et!==(+P.etanol?.price||0))ch.etanol=et;if(!Object.keys(ch).length){toast('Prices unchanged.');return}
-  await savePrices(ch);await refreshPrices();renderFuel();toast('Fuel prices saved. They reach the phone at the next sync.')}}
+  const g=num(d.get('g')),et=num(d.get('e')),ge=num(d.get('ge'));if(!isFinite(g)||!isFinite(et)||g<0||et<0||g>50||et>50){toast('Type the prices in R$ per litre, e.g. 6.29');return}
+  if(!(ge>=0&&ge<=40)){toast('Ethanol in gasolina: a percentage, e.g. 30');return}
+  const ch={};if(g!==(+P.gasolina?.price||0))ch.gasolina=g;if(et!==(+P.etanol?.price||0))ch.etanol=et;if(ge!==(+P.gasEth||30))ch.gasEth=ge;if(!Object.keys(ch).length){toast('Prices unchanged.');return}
+  await savePrices(ch);await refreshPrices();renderAll();toast('Fuel prices saved. They reach the phone at the next sync.')}}
 
 async function refreshGarage(){const g=await loadGarage();for(const k of Object.keys(GAR))if(!g[k]&&k!=='demo')delete GAR[k];Object.assign(GAR,g);if(Object.keys(g).length)delete GAR.demo;A.setGarage(GAR);
  SESS.forEach(s=>{if(!GAR[s.vid]){s.vid=vlist()[0].id;rebuild(s)}})}

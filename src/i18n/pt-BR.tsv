@@ -715,3 +715,8 @@ cost (add fuel prices in Settings)	custo (informe os preços em Ajustes)
 Air mass (ECU, from absolute load)	Massa de ar (ECU, pela carga absoluta)
 This log is a mix, so it needs both prices.	Este registro é uma mistura, então precisa dos dois preços.
 Gasolina: {*} · Etanol: {*}	Gasolina: {*} · Etanol: {*}
+Ethanol in your gasolina (%)	Etanol na sua gasolina (%)
+Ethanol in gasolina %	Etanol na gasolina %
+Usual fuel (used when there are no fill-ups)	Combustível habitual (usado quando não há abastecimentos)
+This car’s ECU reports its ethanol % reliably (PID 52)	A ECU deste carro informa o % de etanol corretamente (PID 52)
+Ethanol in gasolina: a percentage, e.g. {n}	Etanol na gasolina: uma porcentagem, ex.: {n}

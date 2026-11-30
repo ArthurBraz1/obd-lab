@@ -15,7 +15,7 @@ import { parseLog, replaySteps } from '../core/replay.js';
 import { webConnect, pickSerial, pickBle, webKind } from './weblink.js';
 import { store, connectDrive, syncNow, isConnected, importVehicleFile, repairOldLogs, loadPrices, savePrices } from '../lab/store-glue.js';
 import { gearSpeeds, GENERIC, parseText, makeSession, setGarage, setPrices } from '../core/analysis.js';
-import { blendPrice, ethFromEcu } from '../core/fuelcalc.js';
+import { blendPrice, ethFromEcu, tankBlend } from '../core/fuelcalc.js';
 import { rememberIdentity } from '../core/store.js';
 import { describeDtc } from '../core/dtc.js';
 import { routeTrace, routeId } from '../core/features.js';
@@ -46,8 +46,8 @@ async function loadCars() {
     const kmh1000 = gearSpeeds(full) || v.kmh1000 || [];
     const coach = await store.getDoc(v.id, 'coach'), learning = await store.getDoc(v.id, 'learning');
     const exps = (await store.items(v.id, 'experiments')).filter(e => !e.done);
-    const bp = blendPrice(PRICES, v.eth ?? 0);
-    CARS.push({ exps, prices: PRICES, price: isFinite(bp) ? bp : 0, cal: v.cal > 0 ? v.cal : 1, eth: v.eth ?? 0, id: v.id, name: v.name, gearsLearned: !!v.gearsLearned, identity: v.identity || { vins: [], fingerprints: [] }, kmh1000, cc: v.cc, ve: v.ve, coach: coach && validProfile({ ...coach, kmh1000: coach.kmh1000 || kmh1000 }) ? { ...coach, kmh1000: coach.kmh1000 || kmh1000 } : null, learning: learning || {} });
+    const tb = tankBlend(await store.items(v.id, 'fillups'), Date.now(), v.tank), eth = tb ?? v.eth ?? 0, bp = blendPrice(PRICES, eth);
+    CARS.push({ exps, prices: PRICES, price: isFinite(bp) ? bp : 0, cal: v.cal > 0 ? v.cal : 1, eth, trustEcuEth: !!v.trustEcuEth, gasEth: PRICES.gasEth || 30, id: v.id, name: v.name, gearsLearned: !!v.gearsLearned, identity: v.identity || { vins: [], fingerprints: [] }, kmh1000, cc: v.cc, ve: v.ve, coach: coach && validProfile({ ...coach, kmh1000: coach.kmh1000 || kmh1000 }) ? { ...coach, kmh1000: coach.kmh1000 || kmh1000 } : null, learning: learning || {} });
   }
   setGarage(G);
   if (!CARS.find(c => c.id === CURVID)) CURVID = CARS[0]?.id || null;
@@ -63,7 +63,7 @@ function profileOf(vid) {
 function experimentFor(c) { const e = c.exps?.[0]; if (!e) return null; const v = variantFor(e, (e.runs || []).length + (LS.get('expTick.' + e.id, 0))); return { id: e.id, variant: v.name, floor: v.floor }; }
 function withVariant(c) { const x = experimentFor(c); if (!x || !c.coach && !c.kmh1000) return c.coach; const base = c.coach || { type: 'obd-coach-profile', v: 1, kmh1000: c.kmh1000 }; return { ...base, floor: { ...(base.floor || {}), ...x.floor }, experiment: x }; }
 const sessionConfig = () => ({
-  vehicles: CARS.map(c => ({ id: c.id, name: c.name, gearsLearned: c.gearsLearned, identity: c.identity, kmh1000: c.kmh1000, cc: c.cc, ve: c.ve, cal: c.cal, eth: c.eth, prices: c.prices, price: c.price, coach: withVariant(c) })),
+  vehicles: CARS.map(c => ({ id: c.id, name: c.name, gearsLearned: c.gearsLearned, identity: c.identity, kmh1000: c.kmh1000, cc: c.cc, ve: c.ve, cal: c.cal, eth: c.eth, trustEcuEth: c.trustEcuEth, gasEth: c.gasEth, prices: c.prices, price: c.price, coach: withVariant(c) })),
   learned: Object.fromEntries(CARS.map(c => [c.id, c.learning || {}])),
   settings: { listen: !!SET.listen, listenCal: LS.get('listen', null), gps: SET.gps, hillHints: !!SET.hillHints, preferred: CURVID },
 });
@@ -359,17 +359,19 @@ async function importNativeTrips() {
 }
 // ---- fuel prices (shared with the computer through Drive) ----
 // R$/L for a drive: the blend the ECU reported on it (T.ethSum/ethN), else the car's usual fuel
-function carPrice(car, T) { if (!car) return 0; const eth = T?.ethN ? ethFromEcu(T.ethSum / T.ethN) : car.eth; const p = blendPrice(car.prices || PRICES, eth); return isFinite(p) ? p : (car.price || 0); }
+function carPrice(car, T) { if (!car) return 0; const eth = car.trustEcuEth && T?.ethN ? ethFromEcu(T.ethSum / T.ethN, car.gasEth) : car.eth; const p = blendPrice(car.prices || PRICES, eth); return isFinite(p) ? p : (car.price || 0); }
 function renderPrices() {
   const v = k => PRICES?.[k]?.price > 0 ? (+PRICES[k].price).toFixed(2) : '', w = k => PRICES?.[k] ? `${PRICES[k].src === 'fill-up' ? 'fill-up' : 'typed'} ${new Date(PRICES[k].at).toLocaleDateString('pt-BR')}` : 'not set';
   if (document.activeElement !== $('#prG')) $('#prG').value = v('gasolina');
   if (document.activeElement !== $('#prE')) $('#prE').value = v('etanol');
+  if (document.activeElement !== $('#prGE')) $('#prGE').value = PRICES?.gasEth || 30;
   $('#prInfo').textContent = `Gasolina: ${w('gasolina')} · Etanol: ${w('etanol')}`;
 }
 $('#btnPrices').onclick = async () => {
   const num = x => { const t = String(x || '').trim().replace(',', '.'); return t === '' ? 0 : +t; }, g = num($('#prG').value), e = num($('#prE').value);
   if (!isFinite(g) || !isFinite(e) || g < 0 || e < 0 || g > 50 || e > 50) { toast('Type the prices in R$ per litre, e.g. 6.29'); return; }
-  const ch = {}; if (g !== (+PRICES?.gasolina?.price || 0)) ch.gasolina = g; if (e !== (+PRICES?.etanol?.price || 0)) ch.etanol = e;
+  const ge = num($('#prGE').value); if (!(ge >= 0 && ge <= 40)) { toast('Ethanol in gasolina: a percentage, e.g. 30'); return; }
+  const ch = {}; if (g !== (+PRICES?.gasolina?.price || 0)) ch.gasolina = g; if (e !== (+PRICES?.etanol?.price || 0)) ch.etanol = e; if (ge && ge !== (+PRICES?.gasEth || 30)) ch.gasEth = ge;
   if (!Object.keys(ch).length) { toast('Prices unchanged.'); return; }
   await savePrices(ch); await loadCars(); await pushConfig(); toast('Fuel prices saved.'); if (isConnected()) syncSafe();
 };

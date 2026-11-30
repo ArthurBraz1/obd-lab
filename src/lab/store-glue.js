@@ -117,11 +117,12 @@ export async function repairOldLogs() {
 export async function loadPrices() {
   const doc = await store.getDoc('road', 'prices'), fills = [];
   for (const v of await store.vehicles()) fills.push(...await store.items(v.id, 'fillups'));
-  return currentPrices(doc, fills);
+  return { ...currentPrices(doc, fills), gasEth: doc?.gasEth > 0 ? +doc.gasEth : 30 };   // gasEth: % ethanol in the owner's gasolina C
 }
-/** p: {gasolina?: number, etanol?: number} in R$/L; only the fuels given are changed. */
+/** p: {gasolina?, etanol?} in R$/L and/or gasEth (% ethanol in the gasolina); only what's given is changed. */
 export async function savePrices(p) {
   const doc = (await store.getDoc('road', 'prices')) || {}, at = Date.now();
   for (const k of ['gasolina', 'etanol']) if (k in p) doc[k] = p[k] > 0 ? { price: +(+p[k]).toFixed(3), at } : null;
+  if (p.gasEth > 0) doc.gasEth = +p.gasEth;
   await store.putDoc('road', 'prices', doc);
 }

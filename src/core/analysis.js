@@ -2,14 +2,19 @@
 // Extracted from the original single-file OBD Lab so results stay identical; DOM-free.
 // Vehicle profiles are NOT shipped here: they come from the owner's private Drive (setGarage).
 /* eslint-disable */
-import { blend, ethFromEcu as ecuToEth, ecuForEth, trimFactor, lambdaOr1, airFromAbsLoad, airSpeedDensity, blendPrice } from './fuelcalc.js';
+import { blend, ethFromEcu as ecuToEth, ecuForEth, trimFactor, lambdaOr1, airFromAbsLoad, airSpeedDensity, blendPrice, tankBlend, GAS_C_ETH } from './fuelcalc.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(x,d=1)=>x==null||!isFinite(x)?'—':(+x).toFixed(d);
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const _mem={};const ls={get(k,d){return k in _mem?_mem[k]:d},set(k,v){_mem[k]=v}};
 let RANGE=null;export function setRange(r){RANGE=r}
 // fuel prices shared by both cars ({gasolina:{price,at,src}, etanol:{…}}), set by the app from Drive + fill-ups
-let PRICES=null;export function setPrices(p){PRICES=p||null;for(const S of SESS)reprice(S)}export function getPrices(){return PRICES}
+let PRICES=null,GASETH=GAS_C_ETH;
+// p.gasEth: % ethanol in the owner's gasolina C (changes the blend's AFR, so logs are rebuilt)
+export function setPrices(p){PRICES=p||null;const g=p?.gasEth>0?+p.gasEth:GAS_C_ETH;if(g!==GASETH){GASETH=g;for(const S of SESS)rebuild(S)}else for(const S of SESS)reprice(S)}export function getPrices(){return PRICES}
+export const gasEth=()=>GASETH;
+// fill-ups of every car ({vid:[items]}): what was in the tank on the day of each log
+let FILLS={};export function setFillups(m){FILLS=m||{};for(const S of SESS)reblend(S)}
 // cost only depends on litres and the price, so a price change doesn't need a full rebuild
 function reprice(S){const F=S?.fuel;if(!F?.ok)return;F.price=blendPrice(PRICES,S.profile?.eth);F.cost=isFinite(F.price)?F.L*F.price:NaN}
 
@@ -121,8 +126,8 @@ const vehOf=S=>GAR[S?.vid]||vlist()[0];
 function pickVehicle(fname){const f=String(fname).toLowerCase();for(const v of vlist()){const keys=String(v.match||'').toLowerCase().split(',').map(x=>x.trim()).filter(Boolean);if(keys.some(k=>f.includes(k)))return v.id}const last=ls.get('obdlab.lastVid',null);return GAR[last]?last:vlist()[0].id}
 const tyreD=t=>{const m=String(t||'').match(/(\d{3})\s*\/\s*(\d{2})\s*Z?R?\s*(\d{2})/i);return m?(+m[3]*25.4+2*m[1]*m[2]/100)/1000:NaN};
 const gearSpeeds=P=>{const D=tyreD(P.tyre);if(!(Array.isArray(P.gears)&&P.gears.length&&P.final>0&&D>0))return null;return P.gears.map(r=>1000/(r*P.final)*Math.PI*D*60/1000)};
-const fuelProps=p=>blend(p.eth||0);
-const ethLabel=e=>e==0?'Gasolina C (E30 pump gasoline)':e==100?'Etanol hidratado (E100)':`${100-e}% gasolina C + ${e}% etanol`;
+const fuelProps=p=>blend(p.eth||0,GASETH);
+const ethLabel=e=>e==0?`Gasolina C (E${GASETH} pump gasoline)`:e==100?'Etanol hidratado (E100)':`${100-e}% gasolina C + ${e}% etanol`;
 
 /* ---------- parsing ---------- */
 const UNIT_RE=/^(rpm|km\/h|kmh|mph|%|°c|°f|ºc|ºf|c|f|deg ?c|deg ?f|kpa|psi|bar|inhg|v|mv|ma|a|g\/s|kg\/h|lb\/min|m\/s|meters\/second|l\/h|l\/hr|l\/m|l\/min|cc\/min|pa|g\/km|:1|l\/100 ?km|km\/l|kpl|mpg|s|ms|sec|min|°|º|deg|λ|lambda|ratio|nm|kw|hp|cv|m|km|ft|l|gal|count|code|hz)$/i;
@@ -184,11 +189,20 @@ function makeSession(name,format,raw,opt={}){
  const vid=opt.vid&&GAR[opt.vid]?opt.vid:pickVehicle(name);
  const S={id:uid(),created:Date.now(),name,format,raw,map:{},vid,eth:opt.eth??GAR[vid].eth??0,ethSrc:opt.ethSrc||'car',synthetic:!!opt.synthetic,chat:[]};
  const used=new Set();raw.forEach(r=>{let k=opt.map?.[r.raw]||classify(r.raw,r.unit)||'x_'+safeKey(r.raw);let kk=k,i=2;while(used.has(kk))kk=k+'_'+(i++);used.add(kk);S.map[r.raw]=kk});
- ethFromEcu(S,S.ethSrc!=='user');   // the ECU's ethanol reading sets the blend unless the owner chose one for this log
+ if(opt.start)S.created=opt.start;
+ ethFromEcu(S,false);chooseBlend(S);
  rebuild(S);return S}
-function ethFromEcu(S,apply){const er=S.raw.find(r=>(S.map[r.raw]||'').replace(/_\d+$/,'')==='ethanol');S.ethEcu=null;if(!er)return;const v=er.v.filter(x=>isFinite(x)&&x>=0&&x<=100).sort((a,b)=>a-b);if(v.length<3)return;const m=v[v.length>>1];S.ethEcu=m;S.ethEcuConst=v[0]===v[v.length-1];S.ethEcuN=v.length;if(apply){S.eth=ecuToEth(m);S.ethSrc='ecu'}}
-const ethText=S=>ethLabel(S.eth??0)+(S.ethEcu!=null?` · the ECU reports ${fmt(S.ethEcu,0)} % ethanol`:'');
-const ecuEthSlider=m=>ecuToEth(m);
+// Fuel in the tank for a log, unless the owner set it for this log: the ECU's ethanol reading only for a car marked as
+// reporting it reliably (many flex ECUs send a stale or fixed PID 52), else the fill-up log, else the car's usual fuel.
+function chooseBlend(S){if(S.ethSrc==='user')return;const V=GAR[S.vid]||{};
+ if(V.trustEcuEth&&S.ethEcu!=null){S.eth=ecuToEth(S.ethEcu,GASETH);S.ethSrc='ecu';return}
+ const tb=tankBlend(FILLS[S.vid],S.created,V.tank);if(tb!=null){S.eth=tb;S.ethSrc='fillups';return}
+ S.eth=V.eth??0;S.ethSrc='car'}
+// after the start time, car or fill-ups changed: pick the blend again and rebuild only if it moved
+function reblend(S){if(!S||S.synthetic)return false;const e=S.eth;chooseBlend(S);if(S.eth!==e){rebuild(S);return true}return false}
+function ethFromEcu(S,apply){const er=S.raw.find(r=>(S.map[r.raw]||'').replace(/_\d+$/,'')==='ethanol');S.ethEcu=null;if(!er)return;const v=er.v.filter(x=>isFinite(x)&&x>=0&&x<=100).sort((a,b)=>a-b);if(v.length<3)return;const m=v[v.length>>1];S.ethEcu=m;S.ethEcuConst=v[0]===v[v.length-1];S.ethEcuN=v.length;if(apply){S.eth=ecuToEth(m,GASETH);S.ethSrc='ecu'}}
+const ethText=S=>ethLabel(S.eth??0)+({fillups:' · from your fill-ups',car:' · the car’s usual fuel',ecu:' · from the ECU reading',user:' · set for this log'}[S.ethSrc]||'')+(S.ethEcu!=null?` · the ECU reports ${fmt(S.ethEcu,0)} % ethanol${GAR[S.vid]?.trustEcuEth?'':' (not used)'}`:'');
+const ecuEthSlider=m=>ecuToEth(m,GASETH);
 function rebuild(S){
  const V=vehOf(S);S.vid=V.id;S.profile={...clone(GENERIC),...V,eth:S.eth??V.eth??0,idle:(V.ranges&&V.ranges.rpm)||[700,950],ref:V.ref||{}};
  const sig={};let t0=Infinity,t1=-Infinity;
@@ -288,7 +302,7 @@ function runChecks(S){const G=S.grid,M=S.masks,F=S.fuel||{},P=S.profile,C=[],n=G
  const add=o=>C.push(o),has=k=>!!G[k];
  const obd=['rpm','speed','ect','iat','map','maf','tps','load','stft1','ltft1','o2s1','timing','vbat','fuel_rate'].some(has);
  if(!obd){add({g:'Data',s:'bad',t:'No engine data in this log: only phone GPS / motion sensors were recorded',v:`${fmt(dur,1)} min`,d:'The OBD adapter was not connected (or not responding) while Torque recorded this file, so there is nothing from the engine to analyse. In Torque, wait until the adapter and ECU icons stop flashing before you start driving, or start a new log after it connects.'});return C}
- if(S.ethEcu!=null){const exp=ecuForEth(S.eth??0);if(Math.abs(S.ethEcu-exp)>20)add({g:'Fuel',s:'warn',t:`ECU ethanol reading (${fmt(S.ethEcu,0)} %) doesn't match the fuel you set (${ethLabel(S.eth??0)})`,v:S.ethEcuConst?`constant in all ${S.ethEcuN} samples`:`median ${fmt(S.ethEcu,0)} %`,d:`On most Brazilian flex cars there is no physical ethanol sensor: this PID reports what the ECU believes is in the tank. ${S.ethEcuConst?`It reads exactly ${fmt(S.ethEcu,0)} % in every sample, which is worth questioning. `:''}Compare it with the fuel trims: they show whether the fuel the ECU actually injects matches what is in the tank. The fuel estimates here use the fuel you set in Logs, not this reading.`})}
+ if(S.ethEcu!=null){const exp=ecuForEth(S.eth??0,GASETH);if(Math.abs(S.ethEcu-exp)>20)add({g:'Fuel',s:'warn',t:`ECU ethanol reading (${fmt(S.ethEcu,0)} %) doesn't match the fuel you set (${ethLabel(S.eth??0)})`,v:S.ethEcuConst?`constant in all ${S.ethEcuN} samples`:`median ${fmt(S.ethEcu,0)} %`,d:`On most Brazilian flex cars there is no physical ethanol sensor: this PID reports what the ECU believes is in the tank. ${S.ethEcuConst?`It reads exactly ${fmt(S.ethEcu,0)} % in every sample, which is worth questioning. `:''}Compare it with the fuel trims: they show whether the fuel the ECU actually injects matches what is in the tank. The fuel estimates here use the fuel you set in Logs, not this reading.`})}
  const want=['rpm','speed','ect','iat','map','tps','load','stft1','ltft1','o2s1','o2s2','timing','fuel_status'];
  const miss=want.filter(k=>!has(k)&&!(k==='map'&&has('maf')));
  add({g:'Data',s:miss.length>5?'warn':'ok',t:miss.length?`${miss.length} useful PIDs missing from this log`:'All the key PIDs were recorded',v:`${S.nSig||Object.keys(S.signals).length} signals · ${fmt(dur,1)} min`,d:(miss.length?`Missing: <b>${miss.map(k=>esc(CAT[k].l)).join(', ')}</b>. Add them in your OBD app for a sharper diagnosis. `:'')+`Typical spacing between readings: ${fmt(S.rate,2)} s. Fewer PIDs per log means faster sampling.`});
@@ -422,7 +436,7 @@ function coachProfile(S){const V=vehOf(S),sh=shiftSheet(S);if(!sh)return null;co
   floor:{light:sh.min,med:sh.min+300,heavy:Math.min(sh.min+800,3200)},lug:{rpm:1200,loadPct:55},cross,yourShiftRpm:med,
   fuel:{afr:+fp.afr.toFixed(2),dens:Math.round(fp.dens),label:ethLabel(S.eth||0),eth:S.eth||0},idle:rr.rpm||[700,950],ect:rr.ect||[85,105],vbat:rr.vbat||[12.4,14.8],cc:V.cc||999,ve:V.ve||0.8,hill:hillParams(S),logs:ge.logs}}
 
-export{setCurrent,uid,safeKey,R2,BUILTIN,esc,fmt,clamp,CTX,CAT,GROUPS,RULES,classify,BASE_NOTES,GENERIC,clone,vlist,vehOf,pickVehicle,tyreD,gearSpeeds,fuelProps,ethLabel,
+export{reblend,chooseBlend,setCurrent,uid,safeKey,R2,BUILTIN,esc,fmt,clamp,CTX,CAT,GROUPS,RULES,classify,BASE_NOTES,GENERIC,clone,vlist,vehOf,pickVehicle,tyreD,gearSpeeds,fuelProps,ethLabel,
  parseText,normUnit,csvRows,makeSession,ethFromEcu,ethText,ecuEthSlider,rebuild,resample,buildGrid,addDerived,derive,computeMasks,fuel,gears,stat,refFor,judge,lab,unitOf,
  inRange,crossings,runChecks,smoothArr,runs,FILTERS,filterMask,keysOf,geo,fuelArr,segments,stopList,compareRoute,SC,colorAt,pctl,
  gearTable,coachMin,shiftSheet,gearEconomy,detectShifts,habits,hillStats,hillParams,coachProfile};

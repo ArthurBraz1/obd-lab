@@ -88,7 +88,7 @@ let tpsMin=Infinity,tpsMax=-Infinity;
 const pedal=()=>{if(!isFinite(V.tps))return NaN;if(V.rpm<1100&&V.spd<3)tpsMin=Math.min(tpsMin,V.tps);if(!isFinite(tpsMin))tpsMin=V.tps;tpsMin=Math.min(tpsMin,V.tps);tpsMax=Math.max(tpsMax,V.tps,tpsMin+55);return clamp((V.tps-tpsMin)/(tpsMax-tpsMin)*100,0,100)};
 // live fuel flow in L/h, best source first: ECU fuel rate (5E) > MAF > the ECU's air mass from absolute load (43) > speed-density;
 // with fuel trims, commanded lambda, the blend the ECU reports (52) and this car's fill-up calibration
-const liveFuel=()=>isFinite(V.eth)?blend(ethFromEcu(V.eth)):PROF.fuel;
+const liveFuel=()=>PROF.trustEcuEth&&isFinite(V.eth)?blend(ethFromEcu(V.eth,PROF.gasEth),PROF.gasEth):PROF.fuel;   // many flex ECUs report a stale or fixed ethanol %
 function fuelLh(){const cal=PROF.cal>0?PROF.cal:1,cc=PROF.cc||999;if(isFinite(V.fuelRate))return V.fuelRate*cal;let air=V.maf;
  if(!isFinite(air)&&isFinite(V.loadAbs)&&isFinite(V.rpm))air=airFromAbsLoad(V.loadAbs,V.rpm,cc);
  if(!isFinite(air)&&isFinite(V.map)&&isFinite(V.rpm))air=airSpeedDensity(V.map,isFinite(V.iat)?V.iat:30,V.rpm,cc,PROF.ve||0.8);

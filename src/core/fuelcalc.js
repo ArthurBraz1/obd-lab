@@ -9,19 +9,37 @@
 /* eslint-disable */
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
-// Brazilian pump fuels. Gasolina C carries 30 % anhydrous ethanol (E30, since Aug 2025); etanol hidratado ~95 % ethanol.
+// Brazilian pump fuels. Gasolina C is pure gasoline plus anhydrous ethanol (30 % by law since Aug 2025; the owner can
+// set what their station sells, e.g. 32 %). Etanol hidratado is ~95 % ethanol.
 export const GAS_C_ETH = 30, HYD_ETH = 95;
-const AFR_G = 12.9, AFR_E = 8.4, DENS_G = 755, DENS_E = 809;   // stoichiometric AFR, density in g/L
+const AFR_PURE = 14.7, DENS_PURE = 745, AFR_ANH = 9.0, DENS_ANH = 791, AFR_E = 8.4, DENS_E = 809;   // stoichiometric AFR, density g/L
 
+/** Gasolina C with gasEth % anhydrous ethanol by volume. */
+export function gasolinaC(gasEth = GAS_C_ETH) {
+  const v = clamp((+gasEth || 0) / 100, 0, 0.5), d = (1 - v) * DENS_PURE + v * DENS_ANH, m = v * DENS_ANH / d;
+  return { afr: (1 - m) * AFR_PURE + m * AFR_ANH, dens: d };
+}
 /** eth: share of etanol hidratado in the tank by volume, 0 = only gasolina C, 100 = only etanol. */
-export function blend(eth = 0) {
-  const x = clamp((+eth || 0) / 100, 0, 1), d = (1 - x) * DENS_G / 1000 + x * DENS_E / 1000, m = x * DENS_E / 1000 / d;
-  return { afr: (1 - m) * AFR_G + m * AFR_E, dens: d * 1000, x, eth: x * 100 };
+export function blend(eth = 0, gasEth = GAS_C_ETH) {
+  const G = gasolinaC(gasEth), x = clamp((+eth || 0) / 100, 0, 1), d = (1 - x) * G.dens + x * DENS_E, m = x * DENS_E / d;
+  return { afr: (1 - m) * G.afr + m * AFR_E, dens: d, x, eth: x * 100 };
 }
 /** ECU ethanol reading (PID 52, % of alcohol in the fuel) → tank share of etanol hidratado, in steps of 5. */
-export const ethFromEcu = pct => Math.round(clamp((pct - GAS_C_ETH) / (HYD_ETH - GAS_C_ETH), 0, 1) * 20) * 5;
+export const ethFromEcu = (pct, gasEth = GAS_C_ETH) => Math.round(clamp((pct - gasEth) / (HYD_ETH - gasEth), 0, 1) * 20) * 5;
 /** The ECU ethanol reading expected for a tank share (for the "doesn't match" check). */
-export const ecuForEth = eth => GAS_C_ETH + (HYD_ETH - GAS_C_ETH) * (eth || 0) / 100;
+export const ecuForEth = (eth, gasEth = GAS_C_ETH) => gasEth + (HYD_ETH - gasEth) * (eth || 0) / 100;
+
+/** What's in the tank at time `at`, from the fill-up log: share of etanol (0–100, steps of 5) or null if no fill-up before.
+ *  Each fill mixes with what was left: a full-tank fill of L litres found (tank − L) litres of the previous blend;
+ *  a partial fill is treated the same way (the level before it isn't known). */
+export function tankBlend(fillups, at, tankL) {
+  const T = tankL > 10 ? tankL : 50;
+  const f = (fillups || []).filter(x => !x.deleted && (x.fuel === 'gasolina' || x.fuel === 'etanol') && x.litres > 0 && (x.at || 0) <= at).sort((a, b) => a.at - b.at);
+  if (!f.length) return null;
+  let b = f[0].fuel === 'etanol' ? 1 : 0;
+  for (const x of f.slice(1)) { const add = Math.min(x.litres, T), left = T - add; b = (left * b + add * (x.fuel === 'etanol' ? 1 : 0)) / T; }
+  return Math.round(b * 20) * 5;
+}
 
 /** Short + long-term trims (%) → multiplier on the fuel. Missing trims count as 0; capped at ±25 %. */
 export function trimFactor(stft, ltft) {

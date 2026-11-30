@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { blend, ethFromEcu, trimFactor, airFromAbsLoad, airSpeedDensity, litresPerHour, currentPrices, blendPrice } from '../src/core/fuelcalc.js';
+import { blend, ethFromEcu, trimFactor, airFromAbsLoad, airSpeedDensity, litresPerHour, currentPrices, blendPrice, tankBlend } from '../src/core/fuelcalc.js';
 import { fillupStats } from '../src/core/learning.js';
 import * as A from '../src/core/analysis.js';
 import { createSession, pumpJs } from '../src/core/session.js';
@@ -8,7 +8,8 @@ import { memoryStore } from '../src/core/coach.js';
 
 describe('fuel maths', () => {
   it('blends Brazilian pump fuels', () => {
-    expect(blend(0).afr).toBeCloseTo(12.9, 2);          // gasolina C (E30)
+    expect(blend(0).afr).toBeCloseTo(12.9, 1);          // gasolina C (E30)
+    expect(blend(0, 32).afr).toBeLessThan(blend(0, 30).afr);   // a station's E32: a bit more ethanol, lower AFR
     expect(blend(100).afr).toBeCloseTo(8.4, 2);         // etanol hidratado
     expect(blend(50).afr).toBeGreaterThan(8.4);
     expect(blend(50).afr).toBeLessThan(12.9);
@@ -32,6 +33,12 @@ describe('fuel maths', () => {
     const base = litresPerHour(10, { fuel: blend(0) });
     expect(litresPerHour(10, { stft: 10, fuel: blend(0) }) / base).toBeCloseTo(1.1);
     expect(litresPerHour(10, { lambda: 0.9, fuel: blend(0) }) / base).toBeCloseTo(1 / 0.9);
+  });
+  it('works out the tank blend from the fill-ups', () => {
+    const f = [{ at: 1, fuel: 'etanol', litres: 40, full: true }, { at: 2, fuel: 'gasolina', litres: 40, full: true }];
+    expect(tankBlend(f, 0, 50)).toBeNull();
+    expect(tankBlend(f, 1, 50)).toBe(100);
+    expect(tankBlend(f, 5, 50)).toBe(20);               // 10 L of etanol left + 40 L of gasolina
   });
   it('picks the newest price per fuel and prices a blend', () => {
     const doc = { gasolina: { price: 6.1, at: 100 }, etanol: { price: 4.2, at: 100 } };
@@ -68,13 +75,26 @@ describe('Lab fuel estimate', () => {
     expect(c.fuel.method).toBe('maf_est');
     expect(b.fuel.L / a.fuel.L).toBeCloseTo(1, 2);      // same air → same fuel
   });
-  it('sets the blend from the ECU ethanol reading unless the owner chose one', () => {
-    const auto = session(synthLog({ ethanol: 100 }));
-    expect(auto.eth).toBe(100);
-    expect(auto.ethSrc).toBe('ecu');
-    const mine = session(synthLog({ ethanol: 100 }), { eth: 0, ethSrc: 'user' });
+  it('ignores the ECU ethanol reading unless the car is marked reliable', () => {
+    const def = session(synthLog({ ethanol: 100 }));    // an Onix on gasolina reported a fixed 100 %
+    expect(def.eth).toBe(0);
+    expect(def.ethSrc).toBe('car');
+    garage.car.trustEcuEth = true;
+    const trusted = session(synthLog({ ethanol: 100 }));
+    expect(trusted.eth).toBe(100);
+    expect(trusted.ethSrc).toBe('ecu');
+    garage.car.trustEcuEth = false;
+    expect(trusted.fuel.L / def.fuel.L).toBeCloseTo((12.9 / 8.4) * (759 / 809), 1);   // ethanol: more mass per air, denser
+  });
+  it('takes the blend from the fill-ups before the log, and the owner can override it', () => {
+    A.setFillups({ car: [{ at: 1000, fuel: 'etanol', litres: 45, full: true }] });
+    const s = session(synthLog(), { start: 2000 });
+    expect(s.eth).toBe(100);
+    expect(s.ethSrc).toBe('fillups');
+    expect(session(synthLog(), { start: 500 }).ethSrc).toBe('car');   // drive before any fill-up
+    const mine = session(synthLog(), { start: 2000, eth: 0, ethSrc: 'user' });
     expect(mine.eth).toBe(0);
-    expect(auto.fuel.L / mine.fuel.L).toBeCloseTo((12.9 / 8.4) * (755 / 809), 1);   // ethanol: more mass per air, denser
+    A.setFillups({});
   });
   it('counts fuel trims', () => {
     const a = session(synthLog({ ltft: 0 })), b = session(synthLog({ ltft: 9 }));
@@ -82,13 +102,14 @@ describe('Lab fuel estimate', () => {
   });
   it('prices the fuel at the shared prices for the blend', () => {
     A.setPrices({ gasolina: { price: 6, at: 1 }, etanol: { price: 4, at: 1 } });
-    const s = session(synthLog({ ethanol: 100 }));
+    const s = session(synthLog(), { eth: 100, ethSrc: 'user' });
     expect(s.fuel.price).toBe(4);
     expect(s.fuel.cost).toBeCloseTo(s.fuel.L * 4);
     A.setPrices(null);
     expect(session(synthLog()).fuel.cost).toBeNaN();
   });
   it('fill-up calibration is relative to the raw estimate, so applying it twice changes nothing', () => {
+    A.setFillups({});
     const S1 = session(synthLog()), raw = S1.fuel;      // 10 min at 40 km/h = 6.67 km
     S1.created = 1500;
     const fills = [{ at: 1000, odometer: 10000, litres: 30, fuel: 'gasolina', full: true }, { at: 2000, odometer: 10000 + raw.km, litres: raw.L * 1.2, fuel: 'gasolina', full: true }];

@@ -72,6 +72,8 @@ details summary{cursor:pointer;font-weight:600}
 .stats div{background:var(--panel);border-radius:12px;padding:8px 6px;text-align:center}
 .stats b{display:block;font:700 34px/1 var(--num);font-variant-numeric:tabular-nums}.stats span{font-size:12px;color:var(--mut)}
 .stats .hero b{font-size:46px}
+@keyframes heatpulse{0%,100%{box-shadow:inset 0 0 0 6px var(--bad)}50%{box-shadow:inset 0 0 0 18px var(--bad)}}
+body.overheat #drive{animation:heatpulse 1s ease-in-out infinite}#msg.k-alarm{background:var(--bad);color:#fff;font-weight:800}
 #sEct.cold{color:var(--cold)}#sEct.warnc{color:var(--down)}#sEct.hot{color:var(--bad)}
 #btnStop{min-height:44px;padding:6px 14px}
 #btnStop:disabled{opacity:.6}
@@ -183,6 +185,7 @@ body.night #flood.up{background:#1d6b3a;color:#d9f5e3}body.night #flood.down{bac
   <div class="card stack">
    <h2>While driving</h2>
    <label class="row"><span class="grow">Sound with each shift prompt<br><span class="small muted">Through the car, like Waze's voice</span></span><select id="setSound" style="width:auto"><option value="tone">Tone</option><option value="voice">Voice</option><option value="off">Off</option></select><button class="ghost small" id="btnTestSound" type="button">Test</button></label>
+   <label class="row"><span class="grow">Overheat alarm at<br><span class="small muted">Sounds through the car, speaks and vibrates even with the shift sound off. Danger (repeats until it cools) is 5 °C higher.</span></span><select id="setEctWarn" style="width:auto"><option value="">Auto (car's range)</option><option value="100">100 °C</option><option value="103">103 °C</option><option value="105">105 °C</option><option value="108">108 °C</option><option value="110">110 °C</option></select><button class="ghost small" id="btnTestHeat" type="button">Test</button></label>
    <label class="row" id="rowBubble"><span class="grow">Over Waze and Google Maps<br><span class="small muted">Floating coach, plus a colour flash that turns into an edge light</span></span><input type="checkbox" id="setBubble"></label>
    <label class="row"><span class="grow">Hill hints<br><span class="small muted">Lift off / engine brake, only on hills the app has learned</span></span><input type="checkbox" id="setHills"></label>
    <label class="row"><span class="grow">Night colours</span><select id="setNight" style="width:auto"><option value="auto">Automatic</option><option value="on">Always</option><option value="off">Never</option></select></label>

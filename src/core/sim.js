@@ -3,8 +3,9 @@
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const EXTRA={'0902':'014\r0: 49 02 01 39 58 59\r1: 5A 44 45 4D 30 31 32\r2: 33 34 35 36 37 38 39','0904':'NO DATA','090A':'NO DATA','ATDPN':'A6','03':'43 00','07':'47 00','0A':'4A 00','0101':'41 01 00 07 65 00','04':'44'};
 // mapMax: emulate an ECU that sends manifold pressure in scaled units and publishes max MAP (kPa) in PID 4F
+// ect: optional function (previous °C → next °C) to script the coolant, e.g. an overheating car
 // noMaf: a speed-density car (no PID 10; air mass only through absolute load, PID 43) · fuelRate: the ECU also reports PID 5E
-export function createSimLink({kmh1000:K0=[7,12.8,20.3,27.6,33.2],onMotion=()=>{},onGps=()=>{},mapMax=0,noMaf=false,fuelRate=false}={}){
+export function createSimLink({kmh1000:K0=[7,12.8,20.3,27.6,33.2],onMotion=()=>{},onGps=()=>{},mapMax=0,noMaf=false,fuelRate=false,ect=null}={}){
  const kmh1000=()=>typeof K0==='function'?K0():K0;
  // scripted loop: [duration s, speed from, speed to, gear (0 = neutral/clutch), pedal 0..1, road grade %]
  const PLAN=[[4,0,0,0,0,0],[6,0,22,1,.45,0],[1,22,22,0,0,0],[9,22,45,2,.35,0],[1,45,45,0,0,0],[14,45,55,3,.2,0],[1,55,55,0,0,0],[14,55,55,5,.15,0],[1,55,55,0,0,0],[9,55,55,6,.15,0],
@@ -19,7 +20,7 @@ export function createSimLink({kmh1000:K0=[7,12.8,20.3,27.6,33.2],onMotion=()=>{
   while(T>=PLAN[i][0]){T-=PLAN[i][0];i++}const [d,v0,v1,g,thr,gr]=PLAN[i],f=T/d;
   st.v=v0+(v1-v0)*f;st.g=g;st.thr=thr;const acc=(v1-v0)/d/3.6,th=Math.atan(gr/100);
   st.rpm=g?Math.max(780,st.v/kmh1000()[g-1]*1000):(PLAN[i-1]&&PLAN[i-1][3]&&d<=1?Math.max(820,st.v/kmh1000()[PLAN[i-1][3]-1]*1000*(1-f*.5)):800+Math.random()*40);
-  st.load=clamp(18+thr*80+(gr>0?gr*4:0),10,100);st.map=clamp(28+thr*70,20,99);st.maf=g&&thr===0&&st.v>5?st.rpm/1000*0.6:st.rpm/1000*(1.1+thr*5.5);st.ect=Math.min(89,st.ect+0.02);
+  st.load=clamp(18+thr*80+(gr>0?gr*4:0),10,100);st.map=clamp(28+thr*70,20,99);st.maf=g&&thr===0&&st.v>5?st.rpm/1000*0.6:st.rpm/1000*(1.1+thr*5.5);st.ect=typeof ect==='function'?ect(st.ect):Math.min(89,st.ect+0.02);
   // accelerometer (specific force, Android convention: +g up at rest) and GPS
   const sf=acc+9.81*Math.sin(th),su=9.81*Math.cos(th),nz=()=>(Math.random()-.5)*0.6;
   onMotion(sf*FWD[0]+su*UP[0]+nz(),sf*FWD[1]+su*UP[1]+nz(),sf*FWD[2]+su*UP[2]+nz(),now);

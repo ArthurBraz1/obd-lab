@@ -238,6 +238,17 @@ public class ObdPlugin extends Plugin {
         call.resolve();
     }
 
+    /** Plays the overheat alarm (tone, voice, vibration) so the driver knows what it sounds like. */
+    @PluginMethod
+    public void testHeat(PluginCall call) {
+        android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        h.post(() -> {
+            HeatAlarm a = new HeatAlarm(ctx());
+            h.postDelayed(() -> { a.test(); h.postDelayed(a::closeVoice, 9000); }, 900);   // give the voice engine a moment to start
+        });
+        call.resolve();
+    }
+
     @PluginMethod
     public void setBubble(PluginCall call) {
         ObdService.prefs(ctx()).edit().putBoolean("bubble", call.getBoolean("on", false)).apply();

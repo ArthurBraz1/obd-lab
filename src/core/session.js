@@ -14,6 +14,7 @@ import { PIDS, parse01, decode, addSupported, decodeVIN, decodeAsciiInfo, vinInf
 import { matchVehicle, guessVehicleFromRatios } from './store.js';
 import { summarize } from './summary.js';
 import { blendPrice, ethFromEcu, blend } from './fuelcalc.js';
+import { createHeatWatch, heatLimits, heatText } from './heat.js';
 
 // values the coach reads, by PID (same mapping as the original app)
 const NAME = { '04': 'load', '05': 'ect', '0B': 'map', '0C': 'rpm', '0D': 'spd', '0F': 'iat', '10': 'maf', '11': 'tps', '42': 'vbat', '45': 'tps',
@@ -52,11 +53,13 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
   };
   const coach = createCoach({ profile: coachProfileOf(null), store, clock, simulatedMotion: simulated, options: { hillHints: !!SET.hillHints }, onPrompt: w => emit({ type: 'prompt', dir: w.dir, to: w.to }) });
   coach.resetTrip();
+  // overheat alarm: limits from the car's healthy coolant range, or the driver's own setting
+  const HEAT = createHeatWatch(heatLimits(coach.profile.ect, SET));
   let FE = new FeatureEngine(learned.global || {});
   let provisional = false;     // car assumed from the app's selection until the VIN or the gear ratios confirm it
   function useVehicle(id, why, prov = false) {
     const v = vehicles.find(x => x.id === id); if (!v) return;
-    provisional = prov; vid = id; vehicle = v; coach.setProfile(coachProfileOf(v));
+    provisional = prov; vid = id; vehicle = v; coach.setProfile(coachProfileOf(v)); HEAT.setLimits(heatLimits(coach.profile.ect, SET));
     if (!prov && askOpen) { askOpen = false; emit({ type: 'askVehicle', open: false }); }
     FE = new FeatureEngine({ ...(learned.global || {}), ...(learned[id] || {}) });
     emit({ type: 'vehicle', vid: id, name: v.name, why, confirmed: !prov });
@@ -83,8 +86,17 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
     }
     if (p === '33' && v === 0) return;            // barometric 0 kPa = not really supported
     X[p] = v; if (NAME[p]) V[NAME[p]] = v;
+    if (p === '05') heatCheck(v);
     if (p === '0C') { RS.t0 = RS.t1; RS.r0 = RS.r1; RS.t1 = now; RS.r1 = v; }
   };
+
+  // coolant → ok / hot / danger; a change is an event (the phone sounds it, even with the screen off)
+  function heatCheck(ect) {
+    const h = HEAT.update(now, ect); if (!h) return;
+    const tx = heatText(h);
+    emit({ type: 'heat', vid, level: h.level, from: h.from, ect: h.ect, rate: h.rate, warn: h.warn, danger: h.danger, at: clock(),
+      text: tx ? tx.screen : `Coolant back to ${Math.round(h.ect)} °C`, voice: tx ? tx.voice : null });
+  }
 
   // ---- identity / supported PIDs ----
   let linkInfo = null;
@@ -164,7 +176,7 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
       }
     }
     record(o);
-    lastO = { ...o, ask: askOpen, f: lastF, rs: { ...RS }, vid, car: vehicle?.name || null, km: T.km, L: T.L, now, V: { ...V }, P: coach.C.prompt ? { dir: coach.C.prompt.dir, to: coach.C.prompt.to } : null, grSrc: coach.GR.src || null, grOk: !!coach.GR.ok, lastG: coach.C.lastG || null, lastGAt: coach.C.lastGAt || 0, tripStart: T.start, ectRange: coach.profile.ect, wall: clock() };
+    lastO = { ...o, ask: askOpen, f: lastF, rs: { ...RS }, vid, car: vehicle?.name || null, km: T.km, L: T.L, now, V: { ...V }, P: coach.C.prompt ? { dir: coach.C.prompt.dir, to: coach.C.prompt.to } : null, grSrc: coach.GR.src || null, grOk: !!coach.GR.ok, lastG: coach.C.lastG || null, lastGAt: coach.C.lastGAt || 0, tripStart: T.start, ectRange: coach.profile.ect, heat: HEAT.state(now), wall: clock() };
     return lastO;
   }
 
@@ -233,10 +245,10 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
     const tp = SUP.has('11') ? '11' : SUP.has('45') ? '45' : null;
     // fast cycle: the best air source the car has (MAF > absolute load = the ECU's own air mass > MAP), plus the ECU fuel rate if offered
     FAST = ['0C', '0D', tp, SUP.has('04') ? '04' : null, SUP.has('10') ? '10' : SUP.has('43') ? '43' : SUP.has('0B') ? '0B' : null, SUP.has('5E') ? '5E' : null].filter(Boolean);
-    SLOW = HEALTH.filter(p => SUP.has(p) && PIDS[p] && !FAST.includes(p));
+    SLOW = HEALTH.filter(p => SUP.has(p) && PIDS[p] && !FAST.includes(p) && p !== '05');   // coolant has its own 3 s slot (overheat alarm)
     if (!SUP.has('10') && SUP.has('0B') && !SLOW.includes('0F')) SLOW.push('0F');
     FUELSRC = (SUP.has('5E') ? 'ECU fuel rate' : SUP.has('10') ? 'MAF' : SUP.has('43') ? 'absolute load' : SUP.has('0B') ? 'MAP estimate' : 'none') + (SUP.has('44') ? ' + λ' : '') + (SUP.has('06') ? ' + trims' : '') + (SUP.has('52') ? ' + ethanol %' : '');
-    LOGGED = [...FAST, ...SLOW];
+    LOGGED = [...FAST, ...SLOW, ...(SUP.has('05') ? ['05'] : [])];
     mapScale = 1;
     idleMap.length = 0;
     mapEst = false;
@@ -266,18 +278,19 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
     status(`${linkKind} · ${info.mode} · fuel from ${FUELSRC}`, 'ok');
     yield* readIdentity();
     yield* readCodes();
-    let slowAt = 0, rot = 0, si = 0, repl = 0, replT = now;
+    let slowAt = 0, rot = 0, si = 0, repl = 0, replT = now, ectAt = 0;
     for (;;) {
       if (queue.length) yield* handleQueue();
       let pids;
-      if (now > slowAt && SLOW.length) {
+      if (SUP.has('05') && now > ectAt) { pids = ['05']; ectAt = now + 3000; }      // coolant every 3 s, whatever else is polled
+      else if (now > slowAt && SLOW.length) {
         if (MULTI) { pids = []; for (let k = 0; k < Math.min(6, SLOW.length); k++) pids.push(SLOW[si++ % SLOW.length]); slowAt = now + 1000; }
         else { pids = [SLOW[si++ % SLOW.length]]; slowAt = now + (SLOW.length > 6 ? 900 : 2500); }
       } else if (MULTI) pids = FAST;
       else { const extra = FAST.slice(2), w = extra.length ? [extra[0], ...extra] : []; pids = ['0C', '0D', '0C']; if (w.length) pids.push(w[rot++ % w.length]); }   // RPM twice per cycle, throttle twice as often as load/airflow
       let got;
       const LC = SET.listen && SET.listenCal;
-      if (LC && !pids.some(p => SLOW.includes(p))) {
+      if (LC && !pids.some(p => SLOW.includes(p) || p === '05')) {
         yield cmd('ATCRA' + LC.id); const t0 = now; const L = frames(yield { op: 'monitor', ms: 250 }); yield cmd('ATAR');
         const vals = L.map(l => l.split(/\s+/).map(x => parseInt(x, 16))).filter(b => b.length >= 2 && !b.some(isNaN)).map(b => rpmFromFrame(LC, b)).filter(v => v >= 0 && v < 9000);
         if (vals.length) { vals.forEach((v, j) => { RS.t0 = RS.t1; RS.r0 = RS.r1; RS.t1 = t0 + 250 * (j + 1) / vals.length; RS.r1 = v; }); V.rpm = X['0C'] = vals[vals.length - 1]; repl += vals.length; coach.C.listenN = vals.length; }
@@ -331,7 +344,8 @@ export function createSession({ vehicles = [], store, clock = () => Date.now(), 
   api.drainEvents = () => events.splice(0, events.length);
   api.drainCsv = () => { const s = csvOut; csvOut = ''; return s; };
   api.tripInfo = () => ({ start, rows: rows.length, vid, file: start ? tripFileName(start) : null, km: coach.TRIP.km, L: coach.TRIP.L, summary: { ...coach.TRIP, rows: undefined } });
-  api.setSettings = s => { Object.assign(SET, s); coach.setOptions({ hillHints: !!SET.hillHints }); };
+  api.setSettings = s => { Object.assign(SET, s); coach.setOptions({ hillHints: !!SET.hillHints }); HEAT.setLimits(heatLimits(coach.profile.ect, SET)); };
+  api.heat = () => HEAT.state(now);
   api.setVehicles = list => { vehicles = list; if (vid) useVehicle(vid, 'refresh', provisional); };
   api.vehicle = () => vid;
   api.learnedGears = () => gearClusters(GH);

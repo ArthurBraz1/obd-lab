@@ -66,9 +66,9 @@ function withVariant(c) { const x = experimentFor(c); if (!x || !c.coach && !c.k
 const sessionConfig = () => ({
   vehicles: CARS.map(c => ({ id: c.id, name: c.name, gearsLearned: c.gearsLearned, identity: c.identity, kmh1000: c.kmh1000, cc: c.cc, ve: c.ve, cal: c.cal, eth: c.eth, trustEcuEth: c.trustEcuEth, gasEth: c.gasEth, prices: c.prices, price: c.price, coach: withVariant(c) })),
   learned: Object.fromEntries(CARS.map(c => [c.id, c.learning || {}])),
-  settings: { listen: !!SET.listen, listenCal: LS.get('listen', null), gps: SET.gps, hillHints: !!SET.hillHints, preferred: CURVID },
+  settings: { listen: !!SET.listen, listenCal: LS.get('listen', null), gps: SET.gps, hillHints: !!SET.hillHints, preferred: CURVID, ectWarn: +SET.ectWarn || null },
 });
-async function pushConfig() { if (NATIVE) await Obd.setConfig({ config: sessionConfig() }); else if (WEB && !WEB.demo) WEB.sess.setVehicles(sessionConfig().vehicles); }
+async function pushConfig() { if (NATIVE) await Obd.setConfig({ config: sessionConfig() }); else if (WEB && !WEB.demo) { const c = sessionConfig(); WEB.sess.setVehicles(c.vehicles); WEB.sess.setSettings(c.settings); } }
 
 /* ================= SHIFT SHEET & PROFILE SCREEN ================= */
 function sheetRows() { const c = createCoach({ profile: PROF, store: memoryStore() }); return c.sheetRows(); }
@@ -112,10 +112,11 @@ for (const [id, fn] of [['fLight', (P, v) => P.floor.light = v], ['fMed', (P, v)
   $('#' + id).onchange = e => { const v = +e.target.value; if (v > 0) { const P = JSON.parse(JSON.stringify(PROF)); fn(P, v); saveProfile({ floor: P.floor, lug: P.lug }); } };
 
 /* ================= SETTINGS ================= */
-const SET = Object.assign({ night: 'auto', gps: true, sound: 'tone', hillHints: false, auto: true, listen: false }, LS.get('settings', {}));
-$('#setNight').value = SET.night; $('#setGps').checked = SET.gps; $('#setSound').value = SET.sound; $('#setHills').checked = SET.hillHints; $('#setAuto').checked = SET.auto;
-const saveSet = () => { SET.night = $('#setNight').value; SET.gps = $('#setGps').checked; SET.sound = $('#setSound').value; SET.hillHints = $('#setHills').checked; if (NATIVE) Obd.setSound({ mode: SET.sound }); SET.auto = $('#setAuto').checked; LS.set('settings', SET); applyNight(); pushConfig(); };
-['#setNight', '#setGps', '#setSound', '#setHills', '#setAuto'].forEach(s => $(s).onchange = saveSet);
+const SET = Object.assign({ night: 'auto', gps: true, sound: 'tone', hillHints: false, auto: true, listen: false, ectWarn: '' }, LS.get('settings', {}));
+$('#setEctWarn').value = SET.ectWarn || ''; $('#setNight').value = SET.night; $('#setGps').checked = SET.gps; $('#setSound').value = SET.sound; $('#setHills').checked = SET.hillHints; $('#setAuto').checked = SET.auto;
+const saveSet = () => { SET.night = $('#setNight').value; SET.gps = $('#setGps').checked; SET.sound = $('#setSound').value; SET.hillHints = $('#setHills').checked; if (NATIVE) Obd.setSound({ mode: SET.sound }); SET.auto = $('#setAuto').checked; SET.ectWarn = $('#setEctWarn').value; LS.set('settings', SET); applyNight(); pushConfig(); };
+['#setNight', '#setGps', '#setSound', '#setHills', '#setAuto', '#setEctWarn'].forEach(s => $(s).onchange = saveSet);
+$('#btnTestHeat').onclick = () => { if (NATIVE) Obd.testHeat(); else heatSound('danger', 'Teste do alarme de temperatura.'); };
 $('#btnTestSound').onclick = () => { if (NATIVE) Obd.testSound({ mode: SET.sound === 'off' ? 'tone' : SET.sound, up: true, to: 3 }); else cueSound('up', 3, true); };
 function applyNight() { const h = new Date().getHours(); document.body.classList.toggle('night', SET.night === 'on' || (SET.night === 'auto' && (h >= 19 || h < 6))); }
 applyNight(); setInterval(applyNight, 60000);
@@ -146,7 +147,9 @@ $('#arcBg').setAttribute('d', arcPath(0, RPMMAX));
 $('#leds').innerHTML = '<b></b>'.repeat(12);
 // one message at a time, most important first
 function message(o, P) {
-  const f = o.f || {}, V = o.V || {};
+  const f = o.f || {}, V = o.V || {}, H = o.heat;
+  if (H && H.level === 'danger') return ['k-bad k-alarm', `OVERHEATING · ${Math.round(V.ect)} °C · pull over`];
+  if (H && H.level === 'hot') return ['k-bad', `Coolant high · ${Math.round(V.ect)} °C`];
   if (o.lug && !P) return ['k-bad', 'Lugging · shift down'];
   if (o.showNeutral) return ['k-warn', 'Rolling in neutral · stay in gear'];
   if (o.lift && !P) return ['k-warn', 'Downhill · lift off'];
@@ -187,13 +190,30 @@ function renderDrive(o) {
   $('#sSpd').textContent = fmt(V.spd, 0); $('#sKml').textContent = o.kml >= 60 ? '∞' : fmt(o.kml, 1);
   $('#sTrip').textContent = o.L > 0.005 && o.km > 0.05 ? fmt(o.km / o.L, 1) : '–';
   const e = $('#sEct'), er = o.ectRange || [88, 105], mins = ((o.wall || Date.now()) - (o.tripStart || Date.now())) / 60000;
-  e.textContent = fmt(V.ect, 0); e.className = V.ect > er[1] + 3 ? 'hot' : V.ect < 70 ? (mins > 15 ? 'warnc' : 'cold') : V.ect < er[0] - 8 && mins > 15 ? 'warnc' : '';
+  e.textContent = fmt(V.ect, 0); e.className = (o.heat && o.heat.level !== 'ok') || V.ect > er[1] + 3 ? 'hot' : V.ect < 70 ? (mins > 15 ? 'warnc' : 'cold') : V.ect < er[0] - 8 && mins > 15 ? 'warnc' : '';
   $('#topCar').textContent = o.car || '';
   $('#grade').textContent = o.grSrc === 'acc' && Math.abs(o.G) >= 2 ? `${o.G > 0 ? '↗' : '↘'} ${Math.abs(o.G).toFixed(0)}%` : '';
   if (o.rs && o.rs.t1 !== RS.t1) { RS.t0 = o.rs.t0; RS.r0 = o.rs.r0; RS.t1 = o.rs.t1; RS.r1 = o.rs.r1; RS.tLocal = performance.now(); }
   document.body.classList.toggle('moving', V.spd > 5 && !REPLAY);
+  document.body.classList.toggle('overheat', o.heat?.level === 'danger');
 }
 let HOT = 0;
+// overheat alarm on the website / demo (the Android app sounds it natively, with the screen off too)
+let heatRep = 0;
+function heatSound(level, say) {
+  try { AC = AC || new AudioContext(); const t0 = AC.currentTime, danger = level === 'danger', n = danger ? 6 : 2;
+    for (let i = 0; i < n; i++) { const o = AC.createOscillator(), gn = AC.createGain(), st = t0 + i * 0.22; o.frequency.value = danger ? (i % 2 ? 880 : 1320) : 1046; gn.gain.setValueAtTime(0, st); gn.gain.linearRampToValueAtTime(0.25, st + 0.01); gn.gain.setValueAtTime(0.25, st + 0.15); gn.gain.linearRampToValueAtTime(0, st + 0.16); o.connect(gn).connect(AC.destination); o.start(st); o.stop(st + 0.17); }
+    navigator.vibrate?.(danger ? [500, 200, 500, 200, 500] : [300, 200, 300]);
+    if (say && 'speechSynthesis' in window) setTimeout(() => { const u = new SpeechSynthesisUtterance(say); u.lang = 'pt-BR'; speechSynthesis.cancel(); speechSynthesis.speak(u); }, n * 220 + 150);
+  } catch {}
+}
+function onHeat(e) {
+  toast(e.text);
+  clearInterval(heatRep); heatRep = 0;
+  if (REPLAY || (NATIVE && !WEB) || e.level === 'ok') return;
+  heatSound(e.level, e.voice);
+  if (e.level === 'danger') heatRep = setInterval(() => heatSound('danger', e.voice), 20000);
+}
 // full-screen shift cue: floods until the shift is done (or 4 s), then a short ✓ if the shift was the one asked for
 let floodT = 0;
 function floodCue(P, g, prevKey) {
@@ -252,6 +272,7 @@ async function keepAwake() { try { wake = await navigator.wakeLock?.request('scr
 function handleEvent(e) {
   if (e.type === 'status') status(e.text, e.level === 'bad' ? 'bad' : e.level === 'warn' ? 'warn' : 'ok');
   else if (e.type === 'askVehicle') { if (e.open) openAsk(e); else closeAsk(); }
+  else if (e.type === 'heat') onHeat(e);
   else if (e.type === 'vehicle') { if (e.confirmed) closeAsk(); CURVID = e.vid; LS.set('vid', e.vid); PROF = profileOf(e.vid); toast(`${e.name} (${e.why})`); renderCarSel(); }
   else if ((e.type === 'stopped' || e.type === 'finished') && DRIVING && !REPLAY) finishNativeDrive();
   if (['identity', 'learnIdentity', 'learnGears', 'codes', 'cleared', 'freeze', 'listenCal'].includes(e.type) && !WEB?.demo) storeEvent(e);
@@ -296,7 +317,7 @@ async function startDrive(kind) {
     onError: (e) => { if (e && DRIVING) { status(e.message, 'bad'); toast(e.message); } },
   });
   const timer = setInterval(() => { const st = sess.state(); if (st) renderDrive(st); for (const e of sess.drainEvents()) handleEvent(e); const c = sess.drainCsv(); if (c) csv.push(c); }, 120);
-  WEB = { sess, link, csv, demo, stop: async () => { pump.stop(); clearInterval(timer); removeEventListener('devicemotion', onMotion); if (WEBGPS != null) navigator.geolocation.clearWatch(WEBGPS); WEBGPS = null; try { await link.close?.(); } catch {} } };
+  WEB = { sess, link, csv, demo, stop: async () => { pump.stop(); clearInterval(timer); clearInterval(heatRep); heatRep = 0; document.body.classList.remove('overheat'); removeEventListener('devicemotion', onMotion); if (WEBGPS != null) navigator.geolocation.clearWatch(WEBGPS); WEBGPS = null; try { await link.close?.(); } catch {} } };
 }
 let WEBGPS = null;
 const localKv = { get: (k, d) => LS.get('kv.' + k, d), set: (k, v) => LS.set('kv.' + k, v) };

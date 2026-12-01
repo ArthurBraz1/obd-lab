@@ -67,6 +67,7 @@ public class ObdService extends Service implements SensorEventListener, Location
     private BubbleOverlay bubble;
     private EdgeOverlay edge;
     private CueSound sound;
+    private HeatAlarm heat;
     private String lastCue = "";
     static volatile boolean appVisible = false;
     private float[] gyr = new float[3];
@@ -107,6 +108,7 @@ public class ObdService extends Service implements SensorEventListener, Location
         startSensors();
         if (prefs(this).getBoolean("bubble", false) && BubbleOverlay.allowed(this)) { bubble = new BubbleOverlay(this); bubble.show(); edge = new EdgeOverlay(this); }
         sound = new CueSound(this);
+        heat = new HeatAlarm(this);
         pump = new Thread(() -> run(mode), "obd-pump");
         pump.start();
     }
@@ -261,7 +263,7 @@ public class ObdService extends Service implements SensorEventListener, Location
                 if (bubble != null) bubble.update(st);
             }
         }
-        if (t - lastHouse >= 2000) { lastHouse = t; flushOut(); }
+        if (t - lastHouse >= 2000) { lastHouse = t; flushOut(); if (heat != null) heat.tick(); }
     }
 
     /** A new shift prompt → sound (always) and the flood/edge light over other apps (when the app isn't on screen). */
@@ -292,6 +294,7 @@ public class ObdService extends Service implements SensorEventListener, Location
                     if ("trip".equals(type)) { openTrip(e.optString("file")); }
                     if ("prompt".equals(type) && bubble != null) bubble.pulse();
                     if ("askVehicle".equals(type)) askNotice(e);
+                    if ("heat".equals(type) && heat != null) heat.onLevel(e.optString("level", "ok"), e.optDouble("ect", Double.NaN), e.optString("text", ""), e.isNull("voice") ? null : e.optString("voice", null));
                     if (!"prompt".equals(type) && !"discover".equals(type)) appendLine(new File(getFilesDir(), "events.jsonl"), e.toString());
                     for (Listener l : LISTENERS) l.onEvent(e.toString());
                 }
@@ -348,6 +351,7 @@ public class ObdService extends Service implements SensorEventListener, Location
         if (bubble != null) { bubble.hide(); bubble = null; }
         if (edge != null) { edge.remove(); edge = null; }
         if (sound != null) { sound.close(); sound = null; }
+        if (heat != null) { heat.close(); heat = null; }
         if (wake != null && wake.isHeld()) wake.release();
         lastStatus = "stopped";
         for (Listener l : LISTENERS) l.onEvent("{\"type\":\"stopped\"}");

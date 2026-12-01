@@ -67,6 +67,7 @@ Legend: `[ ]` not yet · `[x]` built and tested (engines: unit/parity tests; scr
 - [x] *C* Debounce, 2 s quiet after a shift, braking suppression **(P3)**
 - [x] *C* Badges: FUEL CUT, COAST IN GEAR, LUGGING, ENGINE HOT, LIFT OFF, ENGINE BRAKE, HILL ahead **(P3/P5)**
 - [x] *C* Coolant colours: cold / not warming after 15 min / hot **(P3)**
+- [x] *N* Overheat alarm: coolant read every 3 s; hot at the car's range top (or the chosen °C, or climbing ≥ 6 °C/min within 2 °C of it), danger 5 °C higher; tone + Portuguese voice + vibration + heads-up notification with the screen off, even with the shift sound off; danger repeats every 20 s until it cools; test button in Settings
 - [x] *C* Driving screen: big gear, arrows, RPM bar with green band and low zone, edge glow, smooth needle, speed, km/L now, trip km/L, coolant, grade **(P3)**
 - [x] *C* Night colours (auto 19 h–6 h), beep option, touch lock while moving, keep screen on, full screen **(P3)**
 - [x] *C* Trip summary: distance, km/L, green-band %, prompts followed, fuel-cut, neutral, idle, max coolant, climbing/descending km/L, tips **(P3)**
